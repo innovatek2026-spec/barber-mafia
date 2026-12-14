@@ -6,6 +6,7 @@ import { addBlock, idOf, setBookingStatus } from "@/lib/manage";
 import { mailReady } from "@/lib/mail";
 import { hashPassword } from "@/lib/passwords";
 import { addDays, todayInChile } from "@/lib/time";
+import { DEFAULT_GREETING, ensureWa, waStatus } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -14,14 +15,15 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const today = todayInChile();
   const past = url.searchParams.get("past") === "1";
-  const [settings, barbers, services, blocks, bookings] = await Promise.all([
+  const [settings, barbers, services, blocks, bookings, whatsapp] = await Promise.all([
     getSettings(),
     getBarbers(),
     getServices(),
     getBlocks(today, addDays(today, 400)),
     getBookings(past ? addDays(today, -60) : today, past ? addDays(today, -1) : addDays(today, 120)),
+    waStatus().catch((error) => { console.error("wa status failed", error); return null; }),
   ]);
-  return ok({ today, settings, mailReady: mailReady(), barbers, services, blocks, bookings });
+  return ok({ today, settings, mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp });
 }
 
 export async function POST(request: Request) {
@@ -45,6 +47,13 @@ async function run(body: Record<string, unknown>): Promise<string | null> {
       const bookingDays = Math.min(120, Math.max(7, int(body.bookingDays) || 30));
       await q("update bm_settings set shop_name=$1, tagline=$2, city=$3, address=$4, whatsapp=$5, instagram=$6, owner_email=$7, slot_step=$8, booking_days=$9, updated_at=now() where id=1",
         [shopName, text(body.tagline, 120), text(body.city, 60), text(body.address, 160), whatsapp, text(body.instagram, 60).replace(/^@/, ""), ownerEmail, slotStep, bookingDays]);
+      return null;
+    }
+    case "saveWhatsapp": {
+      await ensureWa();
+      const greeting = typeof body.greeting === "string" ? body.greeting.replace(/\r/g, "").trim().slice(0, 900) : "";
+      // Saving the default text stores nothing, so future default changes reach it.
+      await q("update bm_settings set wa_enabled=$1, wa_greeting=$2, updated_at=now() where id=1", [body.enabled !== false, greeting === DEFAULT_GREETING ? "" : greeting]);
       return null;
     }
     case "setPassword": {

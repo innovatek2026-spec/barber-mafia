@@ -160,6 +160,7 @@ export function BookingList({ bookings, onStatus, onDelete, showBarber, empty }:
                 <span>{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
                 <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">{b.phone}</a>
                 <em className={`pk-status st-${b.status}`}>{STATUS_LABEL[b.status]} · Nº {String(b.id).padStart(4, "0")}</em>
+                {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ Confirmó por WhatsApp</em>}
                 {b.status === "confirmada" && b.code && <SendConfirmation booking={b} />}
               </div>
               <div className="pk-booking-actions">

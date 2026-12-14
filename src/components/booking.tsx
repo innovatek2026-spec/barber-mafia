@@ -11,7 +11,7 @@ import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
 type Confirmation = { id: number; code: string; barber: string; service: string; price: number; duration: number; date: string; time: string };
-type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number } };
+type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number; phone?: string; name?: string } };
 
 const STEP_NUMBER: Record<Step, number> = { barber: 1, service: 2, date: 3, review: 4, done: 4 };
 const WEEKDAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
@@ -111,7 +111,12 @@ export default function Booking({ settings, services, barbers, today, closedDays
       const saved = JSON.parse(localStorage.getItem("bm_client") || "null");
       if (saved) { setName(saved.name || ""); setPhone(saved.phone || ""); setEmail(saved.email || ""); }
     } catch { /* nothing saved */ }
-  }, []);
+    // Opened from the WhatsApp bot: the booking goes to that WhatsApp number (and its profile name).
+    if (preset.phone && /^\+?\d{8,15}$/.test(preset.phone.replace(/[\s-]/g, ""))) {
+      setPhone(preset.phone.replace(/[\s-]/g, ""));
+      if (preset.name) setName(preset.name);
+    }
+  }, [preset.phone, preset.name]);
 
   const go = useCallback((next: Step) => {
     setError("");

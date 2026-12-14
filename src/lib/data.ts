@@ -78,8 +78,9 @@ export const bookingFrom = (r: Row): Booking => ({
   id: Number(r.id), barberId: Number(r.barber_id), serviceId: r.service_id == null ? null : Number(r.service_id), barberName: str(r.barber_name), serviceName: str(r.service_name),
   price: Number(r.price), duration: Number(r.duration), date: str(r.day), time: toTime(Number(r.start_min)), endTime: toTime(Number(r.end_min)),
   name: str(r.client_name), phone: str(r.client_phone), email: str(r.client_email), status: str(r.status) as Booking["status"], createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : str(r.created_at), code: str(r.code),
+  waConfirmed: Boolean(r.wa_confirmed_at),
 });
-export const BOOKING_COLS = "id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code";
+export const BOOKING_COLS = "id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at";
 export async function getBookings(from: string, to: string, barberId?: number): Promise<Booking[]> {
   const params: unknown[] = [from, to];
   let where = "day between $1 and $2";

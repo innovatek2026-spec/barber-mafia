@@ -5,6 +5,8 @@ import { fail, int, ok, text, toMobile } from "@/lib/http";
 import { ensureBookingCodes, isCode } from "@/lib/codes";
 import { q } from "@/lib/db";
 import { isDate, isTime, toMin } from "@/lib/time";
+import { notifyBookingCreated } from "@/lib/whatsapp";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,8 @@ export async function POST(request: Request) {
       )).rows;
       return { id: Number(row.id), code: String(row.code), barber: barber.name, service: String(service.name), price: Number(service.price), duration: Number(service.duration), date, time };
     });
+    // WhatsApp bot: "Listo <Nombre>, tu reserva quedó agendada…" when this phone wrote to the bot in the last 24 h.
+    after(() => notifyBookingCreated(saved.id));
     return ok(saved);
   } catch (error) {
     if (error instanceof Taken || (error as { code?: string }).code === "23P01") return fail("Esa hora se acaba de ocupar. Elige otra.", 409);

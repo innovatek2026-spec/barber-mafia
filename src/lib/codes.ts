@@ -10,6 +10,8 @@ export function ensureBookingCodes() {
       await q("alter table bm_bookings alter column code set default substr(replace(gen_random_uuid()::text, '-', ''), 1, 20)");
       await q("update bm_bookings set code = substr(replace(gen_random_uuid()::text, '-', ''), 1, 20) where code is null");
       await q("create unique index if not exists bm_bookings_code on bm_bookings (code)");
+      // Set when the client taps "✅ Confirmado" in the WhatsApp bot.
+      await q("alter table bm_bookings add column if not exists wa_confirmed_at timestamptz");
     })().catch((error) => { state.bmCodes = undefined; throw error; });
   }
   return state.bmCodes;

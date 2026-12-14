@@ -87,6 +87,21 @@ alter table bm_bookings add column if not exists code text default substr(replac
 update bm_bookings set code = substr(replace(gen_random_uuid()::text, '-', ''), 1, 20) where code is null;
 create unique index if not exists bm_bookings_code on bm_bookings (code);
 
+-- WhatsApp bot (the app also adds these on first use).
+alter table bm_bookings add column if not exists wa_confirmed_at timestamptz;
+alter table bm_settings add column if not exists wa_enabled boolean not null default true;
+alter table bm_settings add column if not exists wa_greeting text not null default '';
+create table if not exists bm_wa_chats (
+  wa_id text primary key, name text not null default '', last_inbound_at timestamptz, paused_until timestamptz,
+  state text not null default '', created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create table if not exists bm_wa_events (
+  id bigserial primary key, wa_id text not null default '', direction text not null, kind text not null default '',
+  msg_id text, detail text not null default '', created_at timestamptz not null default now()
+);
+create unique index if not exists bm_wa_events_msg on bm_wa_events (msg_id) where msg_id is not null;
+create index if not exists bm_wa_events_at on bm_wa_events (created_at);
+
 create table if not exists bm_codes (
   id serial primary key,
   email text not null,
@@ -105,3 +120,5 @@ alter table bm_services enable row level security;
 alter table bm_blocks enable row level security;
 alter table bm_bookings enable row level security;
 alter table bm_codes enable row level security;
+alter table bm_wa_chats enable row level security;
+alter table bm_wa_events enable row level security;

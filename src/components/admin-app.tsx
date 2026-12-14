@@ -7,7 +7,8 @@ import { ArrowDown, ArrowUp, Camera, LogOut, Pencil, Plus, Trash2, X } from "luc
 import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } from "./panel-kit";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
 
-type Data = { today: string; settings: Settings & { hasPassword: boolean }; mailReady: boolean; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[] };
+type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
+type Data = { today: string; settings: Settings & { hasPassword: boolean }; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[] };
 type Auth = { loggedIn: boolean; mode: "code" | "password" | "setup"; hasPassword: boolean; emailHint: string };
 type Tab = "reservas" | "barberos" | "servicios" | "barberia";
 
@@ -332,6 +333,8 @@ function ShopTab({ data, act, safe }: { data: Data; act: (b: Record<string, unkn
       <div className="pk-card">
         <BlocksEditor blocks={data.blocks.filter((b) => b.barberId === null)} today={data.today} label="Sin cierres." onAdd={(b) => act({ action: "addBlock", barberId: null, ...b }, "Cierre agregado")} onDelete={(id) => act({ action: "deleteBlock", id }, "Cierre quitado")} />
       </div>
+      <h3 className="pk-sub">WhatsApp automático</h3>
+      <WhatsAppCard wa={data.whatsapp} act={act} />
       <h3 className="pk-sub">Contraseña del panel</h3>
       <div className="pk-card">
         <p className="pk-hint">{data.mailReady ? "Puedes entrar con el código por correo. Si además creas una contraseña, podrás entrar con ella." : "El panel se abre con esta contraseña."} {s.hasPassword ? "Ya tienes una contraseña." : ""}</p>
@@ -339,5 +342,55 @@ function ShopTab({ data, act, safe }: { data: Data; act: (b: Record<string, unkn
         <button type="button" className="pk-btn" disabled={password.length < 8} onClick={() => { safe({ action: "setPassword", password }, "Contraseña guardada"); setPassword(""); }}>Guardar contraseña</button>
       </div>
     </section>
+  );
+}
+
+function WhatsAppCard({ wa, act }: { wa: WaStatus | null; act: (b: Record<string, unknown>, done?: string) => Promise<void> }) {
+  const [enabled, setEnabled] = useState(wa?.enabled ?? true);
+  const [greeting, setGreeting] = useState(wa?.greeting ?? "");
+  const [reveal, setReveal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
+  if (!wa) return <div className="pk-card"><p className="pk-hint">No pudimos leer el estado de WhatsApp. Recarga la página.</p></div>;
+  const missing = [!wa.config.token && "WA_TOKEN", !wa.config.phoneNumberId && "WA_PHONE_NUMBER_ID", !wa.config.appSecret && "WA_APP_SECRET", !wa.config.verifyToken && "WA_VERIFY_TOKEN"].filter(Boolean) as string[];
+  const copy = async (label: string, value: string) => { try { await navigator.clipboard.writeText(value); setCopied(label); window.setTimeout(() => setCopied(""), 1800); } catch { /* no clipboard */ } };
+  const save = async (next: { enabled?: boolean; greeting?: string }, done: string) => {
+    setBusy(true); setError("");
+    try { await act({ action: "saveWhatsapp", enabled: next.enabled ?? enabled, greeting: next.greeting ?? greeting }, done); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
+    setBusy(false);
+  };
+  return (
+    <div className="pk-card pk-wa">
+      <div className="pk-wa-head">
+        <span className={`pk-wa-dot ${wa.configured ? (enabled ? "on" : "paused") : "off"}`} aria-hidden="true" />
+        <div>
+          <strong>{wa.configured ? (enabled ? "Conectado y activo" : "Conectado · bot apagado") : "Falta conectar con Meta"}</strong>
+          <small>{wa.configured ? `${wa.chats} chat(s) · ${wa.openChats} con ventana de 24 h abierta${wa.lastInbound ? ` · último mensaje ${new Date(wa.lastInbound).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" })}` : ""}` : `Faltan: ${missing.join(", ")}`}</small>
+        </div>
+      </div>
+      <p className="pk-hint">El bot responde a quien escriba al número de WhatsApp Business: saludo con <b>Agendar cita</b>, <b>Ver ubicaciones</b> y <b>Necesito ayuda</b>. Cuando esa persona reserva, recibe el resumen con el botón <b>✅ Confirmado</b> y, al tocarlo, su tarjeta de cita. Solo escribe dentro de las 24 h desde el último mensaje del cliente.</p>
+      <label className="pk-inline pk-wa-toggle"><input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => { setEnabled(e.target.checked); void save({ enabled: e.target.checked }, e.target.checked ? "Bot encendido" : "Bot apagado"); }} /> Bot encendido</label>
+      <div className="pk-wa-field">
+        <span>URL del webhook (pégala en Meta › WhatsApp › Configuración)</span>
+        <div className="pk-wa-copy"><code>{wa.webhookUrl}</code><button type="button" className="pk-btn small ghost" onClick={() => void copy("url", wa.webhookUrl)}>{copied === "url" ? "Copiada" : "Copiar"}</button></div>
+      </div>
+      <div className="pk-wa-field">
+        <span>Token de verificación</span>
+        {wa.verifyToken ? (
+          <div className="pk-wa-copy"><code>{reveal ? wa.verifyToken : wa.verifyHint}</code>
+            <button type="button" className="pk-btn small ghost" onClick={() => setReveal(!reveal)}>{reveal ? "Ocultar" : "Mostrar"}</button>
+            <button type="button" className="pk-btn small ghost" onClick={() => void copy("token", wa.verifyToken)}>{copied === "token" ? "Copiado" : "Copiar"}</button></div>
+        ) : <div className="pk-wa-copy"><code>sin configurar</code></div>}
+      </div>
+      <label>Saludo (usa {"{nombre}"} y {"{barberia}"}; *texto* va en negrita)
+        <textarea className="pk-textarea" rows={5} maxLength={900} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+      </label>
+      <div className="pk-wa-actions">
+        <button type="button" className="pk-btn" disabled={busy || greeting.trim().length < 2} onClick={() => void save({}, "Saludo guardado")}>Guardar saludo</button>
+        {greeting !== wa.defaultGreeting && <button type="button" className="pk-btn ghost" disabled={busy} onClick={() => setGreeting(wa.defaultGreeting)}>Volver al original</button>}
+      </div>
+      {error && <p className="pk-error">{error}</p>}
+    </div>
   );
 }

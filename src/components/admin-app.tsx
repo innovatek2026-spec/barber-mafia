@@ -156,15 +156,19 @@ function PhotoField({ url, onChange, round }: { url: string; onChange: (v: { id:
     <div className="pk-photo-field">
       <div className={`pk-photo ${round ? "round" : ""}`}>{url ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={url} alt="" /> : <Camera size={26} />}</div>
       <div>
-        <input ref={input} type="file" accept="image/*" hidden onChange={async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          setBusy(true); setError("");
-          try { onChange(await uploadPhoto(file)); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo subir."); }
-          setBusy(false);
-          e.target.value = "";
-        }} />
-        <button type="button" className="pk-btn small" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Subiendo…" : url ? "Cambiar foto" : "Subir foto"}</button>
+        <label className="pk-btn small" style={{ position: "relative", overflow: "hidden", display: "inline-flex", alignItems: "center", cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
+          {busy ? "Subiendo…" : url ? "Cambiar foto" : "Subir foto"}
+          <input ref={input} type="file" accept="image/*" disabled={busy}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 0 }}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              setBusy(true); setError("");
+              try { onChange(await uploadPhoto(file)); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo subir."); }
+              setBusy(false);
+              e.target.value = "";
+            }} />
+        </label>
         {url && <button type="button" className="pk-link" onClick={() => onChange(null)}>Quitar</button>}
         {round === undefined && <p className="pk-hint">Ideal: foto del barbero recortada (PNG sin fondo), de cuerpo hasta la cintura.</p>}
         {error && <p className="pk-error">{error}</p>}

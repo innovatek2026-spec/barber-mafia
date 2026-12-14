@@ -20,15 +20,28 @@ export async function api<T = Record<string, unknown>>(url: string, body?: unkno
   return data as T;
 }
 
+async function decodeImage(file: File): Promise<ImageBitmap | HTMLImageElement> {
+  try { return await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions); } catch {}
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No pudimos leer esa imagen. Prueba con una foto JPG o PNG."));
+      img.src = url;
+    });
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); }
+}
+
 /** Shrinks a photo in the browser (keeping transparency for PNG/WEBP cut-outs) and uploads it. */
 export async function uploadPhoto(file: File): Promise<{ id: number; url: string }> {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decodeImage(file);
   const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
+  if ("close" in bitmap) (bitmap as ImageBitmap).close();
   const transparent = file.type === "image/png" || file.type === "image/webp";
   let blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, transparent ? "image/webp" : "image/jpeg", 0.86));
   if (!blob || !["image/webp", "image/jpeg", "image/png"].includes(blob.type)) blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));

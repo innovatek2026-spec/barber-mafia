@@ -1,0 +1,27 @@
+{
+  "name": "barber-mafia",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:setup": "node scripts/setup-db.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^1.80.0",
+    "next": "16.4.2",
+    "nodemailer": "^10.6.1",
+    "pg": "8.20.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.15",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "8.18.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3"
+  }
+}

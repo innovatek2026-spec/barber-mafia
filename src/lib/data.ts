@@ -1,3 +1,4 @@
+import { ensureBookingCodes } from "./codes";
 import { q } from "./db";
 import type { Barber, Block, Booking, DayHours, PublicBarber, PublicService, PublicSettings, Schedule, Service, Settings } from "./types";
 import { isTime, toTime } from "./time";
@@ -76,12 +77,13 @@ export async function getBlocks(from: string, to: string, barberId?: number): Pr
 export const bookingFrom = (r: Row): Booking => ({
   id: Number(r.id), barberId: Number(r.barber_id), serviceId: r.service_id == null ? null : Number(r.service_id), barberName: str(r.barber_name), serviceName: str(r.service_name),
   price: Number(r.price), duration: Number(r.duration), date: str(r.day), time: toTime(Number(r.start_min)), endTime: toTime(Number(r.end_min)),
-  name: str(r.client_name), phone: str(r.client_phone), email: str(r.client_email), status: str(r.status) as Booking["status"], createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : str(r.created_at),
+  name: str(r.client_name), phone: str(r.client_phone), email: str(r.client_email), status: str(r.status) as Booking["status"], createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : str(r.created_at), code: str(r.code),
 });
-export const BOOKING_COLS = "id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at";
+export const BOOKING_COLS = "id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code";
 export async function getBookings(from: string, to: string, barberId?: number): Promise<Booking[]> {
   const params: unknown[] = [from, to];
   let where = "day between $1 and $2";
   if (barberId !== undefined) { params.push(barberId); where += " and barber_id = $3"; }
+  await ensureBookingCodes();
   return (await q<Row>(`select ${BOOKING_COLS} from bm_bookings where ${where} order by day, start_min, id`, params)).map(bookingFrom);
 }

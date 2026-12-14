@@ -2,6 +2,8 @@ import { availability } from "@/lib/availability";
 import { getBarber, getSettings } from "@/lib/data";
 import { tx } from "@/lib/db";
 import { fail, int, ok, text, toMobile } from "@/lib/http";
+import { ensureBookingCodes, isCode } from "@/lib/codes";
+import { q } from "@/lib/db";
 import { isDate, isTime, toMin } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +28,7 @@ export async function POST(request: Request) {
   const barber = await getBarber(int(body.barberId));
   if (!barber || !barber.active) return fail("Ese barbero no está disponible.", 404);
   const settings = await getSettings();
+  await ensureBookingCodes();
   try {
     const saved = await tx(async (client) => {
       const [service] = (await client.query("select id, name, price, duration from bm_services where id = $1 and active and not deleted", [int(body.serviceId)])).rows;
@@ -36,10 +39,10 @@ export async function POST(request: Request) {
       if (!day.slots.some((slot) => slot.time === time && slot.available)) throw new Taken();
       const start = toMin(time);
       const [row] = (await client.query(
-        "insert into bm_bookings (barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id",
+        "insert into bm_bookings (barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id, code",
         [barber.id, service.id, barber.name, service.name, service.price, service.duration, date, start, start + Number(service.duration), name, phone, email],
       )).rows;
-      return { id: Number(row.id), barber: barber.name, service: String(service.name), price: Number(service.price), duration: Number(service.duration), date, time };
+      return { id: Number(row.id), code: String(row.code), barber: barber.name, service: String(service.name), price: Number(service.price), duration: Number(service.duration), date, time };
     });
     return ok(saved);
   } catch (error) {
@@ -48,4 +51,14 @@ export async function POST(request: Request) {
     console.error("booking failed", error);
     return fail("No pudimos guardar tu reserva. Inténtalo nuevamente.", 500);
   }
+}
+
+// Undo: whoever holds a booking's code can delete it within 15 minutes of making it
+// (a wrong tap right after booking). After that, changes go through the barbershop.
+export async function DELETE(request: Request) {
+  const body = await request.json().catch(() => null);
+  if (!isCode(body?.code)) return fail("Reserva no encontrada.", 404);
+  await ensureBookingCodes();
+  const rows = await q("delete from bm_bookings where code = $1 and created_at > now() - interval '15 minutes' returning id", [body.code]);
+  return rows.length ? ok() : fail("Esta reserva ya no se puede deshacer en línea. Escríbenos por WhatsApp.", 404);
 }

@@ -3,13 +3,14 @@
 import "../app/mafia.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, Store } from "lucide-react";
+import { ArrowRight, Check, Download, Store } from "lucide-react";
 import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "./whatsapp";
+import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
-type Confirmation = { id: number; barber: string; service: string; price: number; duration: number; date: string; time: string };
+type Confirmation = { id: number; code: string; barber: string; service: string; price: number; duration: number; date: string; time: string };
 type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number } };
 
 const STEP_NUMBER: Record<Step, number> = { barber: 1, service: 2, date: 3, review: 4, done: 4 };
@@ -76,6 +77,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
   const [index, setIndex] = useState(presetIndex);
   const [direction, setDirection] = useState<1 | -1>(1);
   const [serviceId, setServiceId] = useState<number | null>(services.some((s) => s.id === preset.serviceId) ? preset.serviceId : null);
+  const [shareNote, setShareNote] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [slots, setSlots] = useState<Slot[] | null>(null);
@@ -218,6 +220,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
       }
       try { localStorage.setItem("bm_client", JSON.stringify({ name: name.trim(), phone: phone.trim(), email: email.trim() })); } catch { /* private mode */ }
       setConfirmation(data as Confirmation);
+      if ((data as Confirmation).code) void preloadCard((data as Confirmation).code);
       setSending("ok");
       window.setTimeout(() => { setFlash(true); window.scrollTo({ top: 0 }); }, 650);
       window.setTimeout(() => setStep("done"), 1500);
@@ -239,8 +242,8 @@ export default function Booking({ settings, services, barbers, today, closedDays
 
   const chosen = clock12(time || "10:00");
   const reference = confirmation ? String(confirmation.id).padStart(4, "0") : "";
-  const waBooking = confirmation
-    ? whatsappLink(settings.whatsapp, [
+  const waText = confirmation
+    ? [
         `Hola ${shopName}! Agendé una cita 💈`,
         `Nombre: ${name.trim()}`,
         `Barbero: ${confirmation.barber}`,
@@ -249,8 +252,18 @@ export default function Booking({ settings, services, barbers, today, closedDays
         `Hora: ${confirmation.time}`,
         `Precio: ${formatPrice(confirmation.price)}`,
         `Reserva Nº ${reference}`,
-      ].join("\n"))
+      ].join("\n")
     : "";
+  async function sendBooking() {
+    if (!confirmation) return;
+    setShareNote("");
+    const result = confirmation.code ? await shareCard(confirmation.code, waText) : "fallback";
+    if (result === "retry") setShareNote("La imagen ya está lista: toca de nuevo para enviarla.");
+    if (result !== "fallback") return;
+    const href = whatsappLink(settings.whatsapp, confirmation.code ? `${waText}\nMi cita: ${cardUrl(confirmation.code)}` : waText);
+    if (href) openLink(href);
+    else setShareNote("Guarda la imagen y envíala por WhatsApp a la barbería.");
+  }
 
   return (
     <main className={`mf step-${step}`}>
@@ -411,21 +424,32 @@ export default function Booking({ settings, services, barbers, today, closedDays
         <section className="mf-step mf-done" aria-label="Cita agendada">
           <div className="mf-check-circle" aria-hidden="true"><Check size={40} strokeWidth={3.2} /></div>
           <Display as="h1">¡LISTO,<br />{upper(firstName(name))}!</Display>
-          <p className="mf-done-sub">Tu cita quedó agendada. Envíanosla por WhatsApp para tenerla a mano.</p>
-          <div className="mf-summary">
-            <div className="mf-summary-photo"><BarberPhoto barber={barber} /></div>
-            <div>
-              <strong>{clock12(confirmation.time).clock} {clock12(confirmation.time).half}</strong>
-              <span>{capital(longDate(confirmation.date))}</span>
-              <span><b>{confirmation.service}</b> con {firstName(confirmation.barber)} · {formatPrice(confirmation.price)}</span>
+          <p className="mf-done-sub">Tu cita quedó agendada. Guarda la imagen o envíanosla por WhatsApp.</p>
+          {confirmation.code ? (
+            <div className="mf-card-img">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={cardPath(confirmation.code)} width={1080} height={1350} alt={`Cita agendada: ${clock12(confirmation.time).clock} ${clock12(confirmation.time).half}, ${longDate(confirmation.date)}, ${confirmation.service} con ${firstName(confirmation.barber)}`} />
             </div>
-          </div>
+          ) : (
+            <div className="mf-summary">
+              <div className="mf-summary-photo"><BarberPhoto barber={barber} /></div>
+              <div>
+                <strong>{clock12(confirmation.time).clock} {clock12(confirmation.time).half}</strong>
+                <span>{capital(longDate(confirmation.date))}</span>
+                <span><b>{confirmation.service}</b> con {firstName(confirmation.barber)} · {formatPrice(confirmation.price)}</span>
+              </div>
+            </div>
+          )}
           <p className="mf-ref">Reserva Nº {reference}</p>
           <div className="mf-done-foot">
-            {waBooking && (
-              <a className="mf-cta mf-cta-wa" href={waBooking} target="_blank" rel="noopener noreferrer">
-                <span><WhatsAppIcon size={22} /> Enviar mi cita por WhatsApp</span>
-                <ArrowRight size={24} strokeWidth={2.2} aria-hidden="true" />
+            <button type="button" className="mf-cta mf-cta-wa" onClick={() => void sendBooking()}>
+              <span><WhatsAppIcon size={22} /> Enviar mi cita por WhatsApp</span>
+              <ArrowRight size={24} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            {shareNote && <p className="mf-share-note" role="status">{shareNote}</p>}
+            {confirmation.code && (
+              <a className="mf-help mf-save" href={cardPath(confirmation.code)} download={`cita-${shopName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`}>
+                <Download size={18} aria-hidden="true" /> Guardar imagen
               </a>
             )}
             <p className="mf-done-address">{[settings.address, settings.city].filter(Boolean).join(" · ")}</p>

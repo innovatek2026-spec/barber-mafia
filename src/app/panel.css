@@ -101,3 +101,7 @@ body:has(.pk){background:#0d1119}
 .pk-booking-actions{display:flex;flex-direction:column;gap:6px;align-items:stretch}
 @media(max-width:420px){.pk-booking{flex-wrap:wrap}.pk-booking-actions{flex-direction:row;width:100%;justify-content:flex-end}}
 .pk-two>label{min-width:0}
+.pk-send{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px}
+.pk-btn.pk-send-btn{background:#1f9d55;gap:6px}
+.pk-booking-main a.pk-send-dl{display:inline-flex;align-items:center;gap:5px;color:var(--soft);font-size:12.5px;text-decoration:underline;text-underline-offset:3px}
+.pk-send-note{width:100%;font-size:12px;color:#ffd2b3}

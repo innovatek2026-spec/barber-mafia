@@ -82,6 +82,10 @@ create table if not exists bm_bookings (
   constraint bm_no_double_booking exclude using gist (barber_id with =, day with =, int4range(start_min, end_min) with &&) where (status <> 'cancelada')
 );
 create index if not exists bm_bookings_day on bm_bookings (day);
+-- Random code for the booking's card URL (/api/card/<code>.png); the app also adds it on first use.
+alter table bm_bookings add column if not exists code text default substr(replace(gen_random_uuid()::text, '-', ''), 1, 20);
+update bm_bookings set code = substr(replace(gen_random_uuid()::text, '-', ''), 1, 20) where code is null;
+create unique index if not exists bm_bookings_code on bm_bookings (code);
 
 create table if not exists bm_codes (
   id serial primary key,

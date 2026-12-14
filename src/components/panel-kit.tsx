@@ -2,7 +2,8 @@
 
 // Pieces shared by the owner panel (/admin) and the barber portal (/barbero).
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Download, Plus, Send, Trash2 } from "lucide-react";
+import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { Block, Booking, DayHours, Schedule } from "@/lib/types";
 
 export const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -120,6 +121,28 @@ export function BlocksEditor({ blocks, onAdd, onDelete, today, label }: { blocks
   );
 }
 
+/** "Enviar confirmación al cliente": the booking card + a short message, through the share sheet (pick the client's chat in WhatsApp). */
+function SendConfirmation({ booking }: { booking: Booking }) {
+  const [note, setNote] = useState("");
+  const first = booking.name.trim().split(/\s+/)[0] || booking.name;
+  const message = `¡Perfecto, ${first}! Tu reserva quedó confirmada. Te esperamos 💈\nSi necesitas moverla o cancelarla, escríbenos por aquí.`;
+  async function send() {
+    setNote("");
+    const result = await shareCard(booking.code, message);
+    if (result === "retry") setNote("Imagen lista: toca de nuevo para enviarla.");
+    if (result !== "fallback") return;
+    const digits = booking.phone.replace(/\D/g, "");
+    openLink(`https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n${cardUrl(booking.code)}`)}`);
+  }
+  return (
+    <div className="pk-send">
+      <button type="button" className="pk-btn small pk-send-btn" onPointerDown={() => void preloadCard(booking.code)} onClick={() => void send()}><Send size={14} aria-hidden="true" /> Enviar confirmación al cliente</button>
+      <a className="pk-send-dl" href={cardPath(booking.code)} download={`cita-${first.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "")}-${booking.date}.png`}><Download size={14} aria-hidden="true" /> Descargar imagen</a>
+      {note && <small className="pk-send-note" role="status">{note}</small>}
+    </div>
+  );
+}
+
 const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada" } as const;
 export function BookingList({ bookings, onStatus, onDelete, showBarber, empty }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; showBarber: boolean; empty: string }) {
   if (!bookings.length) return <p className="pk-muted pk-empty">{empty}</p>;
@@ -137,6 +160,7 @@ export function BookingList({ bookings, onStatus, onDelete, showBarber, empty }:
                 <span>{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
                 <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">{b.phone}</a>
                 <em className={`pk-status st-${b.status}`}>{STATUS_LABEL[b.status]} · Nº {String(b.id).padStart(4, "0")}</em>
+                {b.status === "confirmada" && b.code && <SendConfirmation booking={b} />}
               </div>
               <div className="pk-booking-actions">
                 {b.status === "confirmada" && <button type="button" className="pk-btn small" onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}

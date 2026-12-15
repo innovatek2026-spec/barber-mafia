@@ -6,6 +6,7 @@ import { ownerContext } from "@/lib/guard";
 import { fail, int, ok, text, toMobile } from "@/lib/http";
 import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { mailReady } from "@/lib/mail";
+import { cancelPreapproval, mpReady } from "@/lib/mercadopago";
 import { isEmail } from "@/lib/owner";
 import { hashPassword } from "@/lib/passwords";
 import { superEmail } from "@/lib/platform";
@@ -187,8 +188,10 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
     case "deleteShop": {
       if (shop.exempt) return "La barbería de demostración no se puede borrar.";
       if (text(body.confirm, 60) !== shop.slug) return `Para borrarla escribe exactamente: ${shop.slug}`;
-      const [sub] = await q<{ mp_status: string | null }>("select mp_status from bm_subscriptions where shop_id = $1", [shopId]);
+      const [sub] = await q<{ mp_status: string | null; mp_preapproval_id: string | null }>("select mp_status, mp_preapproval_id from bm_subscriptions where shop_id = $1", [shopId]);
       if (sub?.mp_status === "authorized") return "Primero cancela tu suscripción en «Plan y pago».";
+      // An unfinished Mercado Pago checkout is closed so it can never be paid for a shop that no longer exists.
+      if (sub?.mp_preapproval_id && sub.mp_status === "pending" && mpReady()) await cancelPreapproval(sub.mp_preapproval_id).catch(() => undefined);
       await tx(async (client) => {
         for (const table of ["bm_barber_devices", "bm_bookings", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
         await client.query("delete from bm_barbers where shop_id = $1", [shopId]);

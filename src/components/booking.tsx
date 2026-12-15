@@ -7,6 +7,7 @@ import { ArrowRight, Check, Download, Store } from "lucide-react";
 import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "./whatsapp";
 import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
+import { LegalLinks, LegalNotice } from "@/components/legal";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
@@ -418,6 +419,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           {error && <p className="mf-error" role="alert">{error}</p>}
           <div className="mf-bottom">
             <p className="mf-hint">Si necesitas moverla, escríbenos por WhatsApp.</p>
+            <LegalNotice action="Al confirmar" className="mf-legal-notice" />
             <CtaButton disabled={sending !== "idle"} busy={sending === "sending"} done={sending === "ok"} onClick={() => void confirm()}>
               {sending === "ok" ? <><Check size={22} strokeWidth={3} aria-hidden="true" /> ¡Confirmada!</> : sending === "sending" ? "Confirmando" : "Confirmar cita"}
             </CtaButton>
@@ -459,6 +461,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
             )}
             <p className="mf-done-address">{[settings.address, settings.city].filter(Boolean).join(" · ")}</p>
             <Link className="mf-help" href={`/${settings.slug}`}>Volver al inicio</Link>
+            <LegalLinks className="mf-legal" />
           </div>
         </section>
       )}

@@ -270,3 +270,9 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .mf button.mf-cta-wa{cursor:pointer}
 .mf-done-foot .mf-save{gap:10px;color:#fff;text-decoration:none;margin-bottom:12px}
 .mf-share-note{margin:-4px 0 10px!important;font-size:13px!important;color:#ffd2b3!important}
+/* "Al confirmar aceptas..." notice and legal links in the booking flow (components/legal.tsx). */
+.mf-legal-notice{margin:-4px 0 10px;text-align:center;font-size:11px;line-height:1.4;color:var(--mf-soft)}
+.mf-legal-notice a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+.mf-legal{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin:18px 0 0;font-size:11px}
+.mf-legal a{color:var(--mf-soft);text-decoration:none}
+.mf-legal a:hover{text-decoration:underline}

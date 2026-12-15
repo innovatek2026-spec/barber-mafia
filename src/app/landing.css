@@ -35,3 +35,7 @@
 .lp-footer a{color:rgba(255,255,255,.6)}
 .lp-hero-actions{z-index:6}
 .lp-barber-bio{font-style:normal;font-size:12px;color:var(--mf-soft);line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Legal links in a shop's footer (components/legal.tsx). */
+.lp-legal{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 16px}
+.lp-legal a{text-decoration:none}
+.lp-legal a:hover{text-decoration:underline}

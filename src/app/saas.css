@@ -58,3 +58,8 @@ html:has(.sx){background:#07090e}
 .sx-final .sx-cta{margin:0 auto}
 .sx-footer{max-width:1100px;margin:0 auto;padding:24px 20px calc(24px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:13px;color:var(--soft);border-top:1px solid rgba(255,255,255,.08)}
 .sx-footer a{text-decoration:none}
+/* Legal links in the platform's footers (components/legal.tsx). */
+.sx-legal{display:flex;flex-wrap:wrap;gap:6px 16px}
+.sx-legal a{text-decoration:none;color:var(--soft)}
+.sx-legal a:hover{color:#fff;text-decoration:underline;text-underline-offset:3px}
+.sx-footer .sx-legal{flex-basis:100%}

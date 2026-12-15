@@ -10,6 +10,8 @@ import { getBarbers } from "@/lib/data";
 import { publicShop } from "@/lib/guard";
 import { isSuspended } from "@/lib/shop";
 import { loadPublic } from "@/lib/site";
+import { LegalLinks } from "@/components/legal";
+import { PLATFORM } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 
@@ -125,7 +127,8 @@ export default async function ShopHome({ params }: Params) {
 
       <footer className="lp-footer">
         <span>© {new Date().getFullYear()} {settings.shopName}</span>
-        <span><Link href="/barbero">Barberos</Link> · <Link href="/admin">Administración</Link> · <Link href="/">Agenda con Barber Mafia</Link></span>
+        <span><Link href="/barbero">Barberos</Link> · <Link href="/admin">Administración</Link> · <Link href="/">Agenda con {PLATFORM.name}</Link></span>
+        <LegalLinks className="lp-legal" />
       </footer>
       <FloatingWhatsApp phone={settings.whatsapp} message={`Hola ${settings.shopName}, tengo una consulta.`} />
     </main>

@@ -1,5 +1,6 @@
 import { q } from "./db";
 import type { PlanStatus, Settings } from "./types";
+import { LEGAL_SLUGS } from "@/lib/legal";
 
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v == null ? "" : String(v));
@@ -44,6 +45,7 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 export const RESERVED_SLUGS = new Set([
   "admin", "api", "app", "barbero", "barberos", "super", "registro", "reservar", "privacidad", "terminos", "ingresar", "login", "logout", "precios", "planes",
   "ayuda", "soporte", "blog", "static", "public", "assets", "fonts", "seed", "_next", "favicon.ico", "icon.png", "apple-icon.png", "robots.txt", "sitemap.xml", "og.jpg", "www", "demo",
+  ...LEGAL_SLUGS,
 ]);
 
 export function slugify(name: string) {

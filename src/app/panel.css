@@ -156,3 +156,8 @@ body:has(.pk){background:#0d1119}
 .pk-consent input{flex:0 0 auto;width:18px;height:18px;margin-top:2px}
 .pk-consent span{flex:1}
 .pk-consent a,.pk-hint a{color:#ff9a5c}
+/* Legal links under the sign-up card (components/legal.tsx). */
+.pk-login:has(.pk-legal){flex-direction:column;gap:16px}
+.pk-legal{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;max-width:420px;padding:0 12px 24px;font-size:12px}
+.pk-legal a{color:var(--soft);text-decoration:none}
+.pk-legal a:hover{color:#fff;text-decoration:underline}

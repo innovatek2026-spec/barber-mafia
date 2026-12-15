@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Camera, LogOut, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } from "./panel-kit";
 import { PlanTab, type BillingInfo } from "./plan-tab";
+import { LegalLinks } from "./legal";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
@@ -42,13 +43,14 @@ function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }
         <label>Ciudad<input value={form.city} maxLength={60} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Ej: Los Ángeles" /></label>
         <label>Tu correo<input type="email" autoComplete="email" value={form.email} maxLength={160} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="tu@correo.cl" required /></label>
         <label>Contraseña<input type="password" autoComplete="new-password" value={form.password} minLength={8} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="mínimo 8 caracteres" required /></label>
-        <label className="pk-consent"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /><span>Acepto la <a href="/privacidad" target="_blank">política de privacidad</a> y que, después de los 3 días de prueba, la barbería se suspende si no elijo un plan.</span></label>
+        <label className="pk-consent"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /><span>Acepto los <a href="/terminos-y-condiciones" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/politica-de-privacidad" target="_blank" rel="noopener">Política de privacidad</a>, y que después de los 3 días de prueba la barbería se suspende si no elijo un plan (ver <a href="/devoluciones" target="_blank" rel="noopener">devoluciones y retracto</a>).</span></label>
         <button className="pk-btn wide" disabled={busy || !form.accept}>{busy ? "Creando…" : "Crear mi barbería"}</button>
         <p className="pk-hint">Sin tarjeta. Después eliges un plan: Mensual $29.990, Semestral $89.990 o Anual $129.990.</p>
         {error && <p className="pk-error">{error}</p>}
         <button type="button" className="pk-link" onClick={onLogin}>Ya tengo una barbería: ingresar</button>
         <Link href="/" className="pk-back">← Volver</Link>
       </form>
+      <LegalLinks className="pk-legal" />
     </main>
   );
 }

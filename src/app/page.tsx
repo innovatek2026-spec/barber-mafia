@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BellRing, CalendarCheck, Check, LayoutDashboard, Link2, Smartphone, Wallet } from "lucide-react";
 import "./saas.css";
+import { LegalLinks } from "@/components/legal";
 import { WhatsAppIcon } from "@/components/whatsapp";
 import { q } from "@/lib/db";
 import { PLATFORM } from "@/lib/platform";
@@ -111,8 +112,9 @@ export default async function Landing() {
       </section>
 
       <footer className="sx-footer">
-        <span>© {new Date().getFullYear()} {PLATFORM.name}</span>
-        <span><Link href="/admin">Dueños</Link> · <Link href="/barbero">Barberos</Link> · <Link href="/privacidad">Privacidad</Link> · <a href={`mailto:${PLATFORM.contactEmail}`}>Contacto</a></span>
+        <span>© {new Date().getFullYear()} {PLATFORM.name} · Hecho en Chile</span>
+        <span><Link href="/admin">Dueños</Link> · <Link href="/barbero">Barberos</Link> · <a href={`mailto:${PLATFORM.contactEmail}`}>Contacto</a></span>
+        <LegalLinks className="sx-legal" />
       </footer>
     </main>
   );

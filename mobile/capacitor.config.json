@@ -27,7 +27,9 @@
       "presentationOptions": []
     },
     "BarberMafia": {
-      "serverUrl": "https://barber-mafia.vercel.app"
+      "serverUrl": "https://barber-mafia.vercel.app",
+      "version": "1.1",
+      "versionCode": 2
     }
   }
 }

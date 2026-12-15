@@ -41,4 +41,21 @@ else
   rm -f android/app/google-services.json
   echo "No google-services.json: native push OFF (the app keeps its own checks)."
 fi
+# 5. "venta" cash-register sound (original, synthesized by scripts/make-venta-sound.py) for the
+#    "reservas_venta" notification channel, kept even if resource shrinking is ever turned on.
+mkdir -p "$RES/raw"
+cp res/raw/venta.ogg "$RES/raw/venta.ogg"
+cat > "$RES/raw/keep.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/venta" />
+XML
+# Firebase pushes that name no channel (or arrive before the app made it) use this one.
+grep -q "default_notification_channel_id" "$MANIFEST" || sed -i 's#</application>#    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="reservas_venta" />\n    </application>#' "$MANIFEST"
+grep -q "reservas_venta" "$MANIFEST" || { echo "Could not add the default notification channel to $MANIFEST" >&2; exit 1; }
+
+# 6. App version (plugins.BarberMafia.version / versionCode in capacitor.config.json).
+VERSION_NAME=$(node -p "require('./capacitor.config.json').plugins.BarberMafia.version || '1.0'")
+VERSION_CODE=$(node -p "require('./capacitor.config.json').plugins.BarberMafia.versionCode || 1")
+sed -i -E "s/versionCode [0-9]+/versionCode $VERSION_CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION_NAME\"/" "$GRADLE"
+grep -n "versionCode\|versionName" "$GRADLE"
 echo "Android project prepared."

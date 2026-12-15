@@ -2,12 +2,12 @@ import { availability } from "@/lib/availability";
 import { getBarber } from "@/lib/data";
 import { tx } from "@/lib/db";
 import { publicShop } from "@/lib/guard";
-import { sendBarberPush } from "@/lib/push";
+import { bookingPush, sendBarberPush } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
 import { fail, int, ok, text, toMobile } from "@/lib/http";
 import { isCode } from "@/lib/codes";
 import { q } from "@/lib/db";
-import { isDate, isTime, longDate, toMin } from "@/lib/time";
+import { isDate, isTime, toMin } from "@/lib/time";
 import { notifyBookingCreated } from "@/lib/whatsapp";
 import { after } from "next/server";
 
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     // WhatsApp bot: "Listo <Nombre>, tu reserva quedó agendada…" when this phone wrote to the bot in the last 24 h.
     after(() => notifyBookingCreated(saved.id));
     // Native push to the barber's phone (only when Firebase is configured).
-    after(() => sendBarberPush(shop.id, barber.id, { title: "Nueva reserva", body: `${name.split(" ")[0]}, ${saved.service}, ${longDate(date)} ${time}`, data: { bookingId: String(saved.id) } }).then(() => undefined));
+    after(() => sendBarberPush(shop.id, barber.id, bookingPush({ id: saved.id, clientName: name, service: saved.service, date, time })).then(() => undefined));
     return ok(saved);
   } catch (error) {
     if (error instanceof Taken || (error as { code?: string }).code === "23P01") return fail("Esa hora se acaba de ocupar. Elige otra.", 409);

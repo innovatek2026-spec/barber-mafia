@@ -23,6 +23,37 @@ function serviceAccount(): ServiceAccount | null {
 }
 export const fcmReady = () => serviceAccount() !== null;
 
+// Android channel created by the app (mobile/www/app.js): high importance (banner at the top), the
+// original "venta" cash-register sound (res/raw/venta.ogg) and vibration. Channel sounds can't change once
+// created on a phone, so a new sound means a new id here and in the app.
+export const PUSH_CHANNEL = "reservas_venta";
+export const PUSH_SOUND = "venta";
+
+const SHORT_DAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+const SHORT_MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];
+function chileDay(offset: number) {
+  const now = new Date(Date.now() + offset * 86_400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+/** "hoy", "mañana" or "jue 17 dic" (barbershops' day, America/Santiago). */
+export function pushDay(date: string) {
+  if (date === chileDay(0)) return "hoy";
+  if (date === chileDay(1)) return "mañana";
+  const value = new Date(`${date}T12:00:00Z`);
+  if (Number.isNaN(value.getTime())) return date;
+  return `${SHORT_DAYS[value.getUTCDay()]} ${value.getUTCDate()} ${SHORT_MONTHS[value.getUTCMonth()]}`;
+}
+/** "Nueva reserva 💈" / "Juan · Corte + barba · mañana 16:00" — same wording as the app's own notices. */
+export function bookingPush(booking: { id?: number; clientName: string; service: string; date: string; time: string }) {
+  const first = booking.clientName.trim().split(/\s+/)[0] || "Cliente";
+  const body = [first, booking.service, `${pushDay(booking.date)} ${booking.time}`.trim()].filter(Boolean).join(" · ");
+  return {
+    title: "Nueva reserva 💈",
+    body,
+    data: { bookingId: booking.id ? String(booking.id) : "", client: first, service: booking.service, date: booking.date, time: booking.time },
+  };
+}
+
 const TOKEN = /^[\w:\-.]{20,512}$/;
 const MAX_PER_BARBER = 5;
 
@@ -57,26 +88,37 @@ async function accessToken(account: ServiceAccount) {
 /** Sends a notification to every phone of one barber of one shop. Never throws. */
 export async function sendBarberPush(shopId: number, barberId: number, message: { title: string; body: string; data?: Record<string, string> }) {
   const account = serviceAccount();
-  if (!account) return { sent: 0, devices: 0, configured: false };
+  if (!account) return { sent: 0, devices: 0, configured: false, errors: [] as string[] };
   const targets = await q<{ id: number; token: string }>("select id, token from bm_barber_devices where shop_id = $1 and barber_id = $2", [shopId, barberId]);
-  if (!targets.length) return { sent: 0, devices: 0, configured: true };
+  if (!targets.length) return { sent: 0, devices: 0, configured: true, errors: [] as string[] };
   let sent = 0;
+  const errors: string[] = [];
   try {
     const token = await accessToken(account);
+    const title = message.title.slice(0, 120);
+    const body = message.body.slice(0, 240);
     const gone: number[] = [];
     await Promise.allSettled(targets.map(async (target) => {
       const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
-        body: JSON.stringify({ message: { token: target.token, notification: { title: message.title.slice(0, 120), body: message.body.slice(0, 240) }, data: { kind: "booking", ...(message.data ?? {}) },
-          android: { priority: "high", ttl: "86400s", notification: { channel_id: "reservas", sound: "default", notification_priority: "PRIORITY_HIGH", visibility: "PUBLIC" } } } }),
+        body: JSON.stringify({ message: { token: target.token,
+          notification: { title: title, body: body },
+          // Data copy too: the app uses it to show the same notice (and sound) when it is open.
+          data: { kind: "booking", title: title, body: body, ...(message.data ?? {}) },
+          android: { priority: "high", ttl: "86400s", notification: { channel_id: PUSH_CHANNEL, sound: PUSH_SOUND, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_vibrate_timings: true } } } }),
       });
       if (response.ok) { sent += 1; return; }
-      if (response.status === 404 || response.status === 400) gone.push(Number(target.id));
-      console.error(`FCM send error (shop ${shopId}, barber ${barberId}): ${response.status}`);
+      const detail = (await response.json().catch(() => null)) as { error?: { status?: string; details?: { errorCode?: string }[] } } | null;
+      const code = detail?.error?.details?.find((d) => d.errorCode)?.errorCode || detail?.error?.status || String(response.status);
+      errors.push(code);
+      if (response.status === 404 || code === "UNREGISTERED" || code === "INVALID_ARGUMENT") gone.push(Number(target.id));
+      console.error(`FCM send error (shop ${shopId}, barber ${barberId}): ${response.status} ${code}`);
     }));
     if (gone.length) await q("delete from bm_barber_devices where id = any($1::int[]) and shop_id = $2", [gone, shopId]);
   } catch (error) {
     console.error(`FCM error (shop ${shopId}, barber ${barberId}):`, error instanceof Error ? error.message : error);
+    errors.push(error instanceof Error ? error.message.slice(0, 120) : "error");
   }
-  return { sent, devices: targets.length, configured: true };
+  if (sent) console.log(`FCM sent ${sent}/${targets.length} (shop ${shopId}, barber ${barberId})`);
+  return { sent, devices: targets.length, configured: true, errors };
 }

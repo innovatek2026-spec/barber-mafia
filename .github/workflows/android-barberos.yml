@@ -10,6 +10,10 @@ on:
         description: "Dirección que abre la app (vacío = la de mobile/capacitor.config.json)"
         required: false
         default: ""
+      google_services_url:
+        description: "Opcional: enlace temporal a un google-services.json (solo si falta el secret GOOGLE_SERVICES_JSON)"
+        required: false
+        default: ""
 
 concurrency:
   group: android-barberos-${{ github.ref }}
@@ -55,10 +59,15 @@ jobs:
       - name: Firebase config (optional)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_URL: ${{ github.event.inputs.google_services_url }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | head -c 1 | grep -q '{'; then printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json; else printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > google-services.json; fi
             echo "Firebase: on"
+          elif [ -n "$GOOGLE_SERVICES_URL" ]; then
+            curl -fsSL --max-time 60 "$GOOGLE_SERVICES_URL" -o google-services.json
+            node -e "JSON.parse(require('fs').readFileSync('google-services.json','utf8'))"
+            echo "Firebase: on (temporary link)"
           else
             echo "Firebase: off (no GOOGLE_SERVICES_JSON secret)"
           fi

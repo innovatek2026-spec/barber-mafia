@@ -11,7 +11,11 @@
   var DEFAULT_URL = (config.serverUrl || "https://barber-mafia.vercel.app").replace(/\/+$/, "");
   var RUNNER = config.runnerLabel || "cl.barbermafia.barberos.check";
   var FOREGROUND_MS = 60 * 1000;
-  var CHANNEL = "reservas";
+  // Android channel for every booking notice (Firebase push and the app's own checks): high importance
+// (banner at the top) + the "venta" cash-register sound (res/raw/venta.ogg) + vibration. A channel's sound
+// can't change after Android creates it, so a new sound needs a new channel id.
+  var CHANNEL = "reservas_venta";
+  var OLD_CHANNELS = ["reservas"];
 
   var Cap = window.Capacitor || null;
   var P = (Cap && Cap.Plugins) || {};
@@ -116,7 +120,7 @@
     if (!P.LocalNotifications || !bookings.length) return;
     var list = bookings.map(function (item) {
       var text = window.BMFormat.bookingText(item);
-      return { id: Number(item.id) % 2000000000, title: text.title, body: text.body, autoCancel: true, channelId: CHANNEL };
+      return { id: Number(item.id) % 2000000000, title: text.title, body: text.body, autoCancel: true, channelId: CHANNEL, sound: "venta.ogg" };
     });
     P.LocalNotifications.schedule({ notifications: list }).catch(function () { /* permission missing */ });
   }
@@ -188,10 +192,14 @@
   }
   function ensureChannel() {
     var made = [];
-    var spec = { id: CHANNEL, name: "Reservas nuevas", description: "Avisos de reservas nuevas y abonos", importance: 5, visibility: 1, vibration: true };
+    var spec = { id: CHANNEL, name: "Reservas nuevas (sonido de venta)", description: "Aviso arriba con sonido de caja registradora por cada reserva nueva", importance: 5, visibility: 1, vibration: true, sound: "venta.ogg", lights: true, lightColor: "#FF6A13" };
     // Same Android channel for Firebase pushes and the app's own notifications (high importance = banner).
-    if (P.LocalNotifications && P.LocalNotifications.createChannel) made.push(P.LocalNotifications.createChannel(spec).catch(function () {}));
-    else if (P.PushNotifications && P.PushNotifications.createChannel) made.push(P.PushNotifications.createChannel(spec).catch(function () {}));
+    var api = (P.LocalNotifications && P.LocalNotifications.createChannel) ? P.LocalNotifications : (P.PushNotifications && P.PushNotifications.createChannel ? P.PushNotifications : null);
+    if (api) {
+      made.push(api.createChannel(spec).catch(function () {}));
+      // The old channel (default sound) would only confuse the barber in Android's settings.
+      if (api.deleteChannel) OLD_CHANNELS.forEach(function (id) { made.push(api.deleteChannel({ id: id }).catch(function () {})); });
+    }
     return Promise.all(made);
   }
   function registerNativePush() {
@@ -208,11 +216,13 @@
           .catch(function () { /* offline: the next sign-in registers again */ });
       });
       Push.addListener("registrationError", function (error) { setPush(false); pushResult("No se pudo activar el push en este teléfono" + (error && error.error ? " (" + error.error + ")" : "") + "."); });
-      // In the foreground Android does not show the push itself: show it as a local notification.
+      // In the foreground Android does not show the push itself: show it as a local notification on the
+      // same channel, so it also drops down at the top and plays the "venta" sound.
       Push.addListener("pushNotificationReceived", function (notification) {
-        if (!P.LocalNotifications) return;
-        var id = Number((notification.data && notification.data.bookingId) || Date.now() % 2000000000) % 2000000000;
-        P.LocalNotifications.schedule({ notifications: [{ id: id, title: notification.title || (notification.data && notification.data.title) || "Nueva reserva", body: notification.body || (notification.data && notification.data.body) || "", autoCancel: true, channelId: CHANNEL }] }).catch(function () {});
+        var data = notification.data || {};
+        if (!P.LocalNotifications) { playVenta(); return; }
+        var id = Number(data.bookingId || Date.now() % 2000000000) % 2000000000;
+        P.LocalNotifications.schedule({ notifications: [{ id: id, title: notification.title || data.title || "Nueva reserva 💈", body: notification.body || data.body || "", autoCancel: true, channelId: CHANNEL, sound: "venta.ogg" }] }).catch(function () { playVenta(); });
       });
       Push.addListener("pushNotificationActionPerformed", function () { openPortal(); });
     }
@@ -221,6 +231,10 @@
       .then(function (r) { return r.receive === "granted" ? r : Push.requestPermissions(); })
       .then(function (r) { if (r.receive === "granted") return Push.register(); setPush(false); })
       .catch(function () { setPush(false); });
+  }
+  /** Fallback when no notification can be shown: plays the same sound inside the app. */
+  function playVenta() {
+    try { var audio = new Audio("venta.ogg"); audio.play().catch(function () {}); } catch (e) { /* no audio */ }
   }
   function pushResult(text) {
     var box = $("push-result");
@@ -294,7 +308,9 @@
   $("enable-notify").addEventListener("click", function () { requestNotifyPermission().then(refreshNotifyStatus); });
   if ($("test-push")) $("test-push").addEventListener("click", testPush);
   $("test-notify").addEventListener("click", function () {
-    showNotifications([{ id: 1999999999, customerName: "Juan Pérez", serviceName: "Corte clásico", date: new Date().toISOString().slice(0, 10), time: "16:00" }]);
+    var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    var day = tomorrow.getFullYear() + "-" + ("0" + (tomorrow.getMonth() + 1)).slice(-2) + "-" + ("0" + tomorrow.getDate()).slice(-2);
+    ensureChannel().then(function () { showNotifications([{ id: 1999999999, customerName: "Juan Pérez", serviceName: "Corte + barba", date: day, time: "16:00" }]); });
   });
   $("save-url").addEventListener("click", function () {
     var url = cleanUrl($("server-url").value);
@@ -333,6 +349,7 @@
     });
   }
 
+  if (config.version && $("app-version")) $("app-version").textContent = "Barber Mafia Barberos " + config.version + (config.fcm ? " · push" : "");
   ensureChannel();
   Promise.all([getPref("serverUrl"), getPref("token"), getPref("latestId"), getPref("push"), getPref("pushToken")]).then(function (values) {
     state.url = cleanUrl(values[0]) || DEFAULT_URL;

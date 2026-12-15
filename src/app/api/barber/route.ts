@@ -5,7 +5,7 @@ import { barberContext } from "@/lib/guard";
 import { fail, ok, text } from "@/lib/http";
 import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
-import { fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
+import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
 import { addDays, todayInChile } from "@/lib/time";
 
@@ -72,7 +72,10 @@ export async function POST(request: Request) {
       await unregisterDevice(shop.id, barber.id, text(body.token, 600));
       break;
     case "testPush": {
-      const result = await sendBarberPush(shop.id, barber.id, { title: "Prueba de aviso", body: `Hola ${barber.name.split(" ")[0]}: así te avisaremos de cada reserva nueva.` });
+      // A sample booking with the real look and the "venta" sound: "Juan · Corte + barba · mañana 16:00".
+      const tomorrow = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + 86_400_000));
+      const sample = bookingPush({ clientName: "Juan", service: "Corte + barba", date: tomorrow, time: "16:00" });
+      const result = await sendBarberPush(shop.id, barber.id, { title: sample.title, body: `${sample.body} (prueba)`, data: { ...sample.data, test: "1" } });
       return ok({ ok: result.sent > 0, ...result });
     }
     default:

@@ -13,15 +13,26 @@ function kvGet(key) {
   return value || "";
 }
 
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function localDay(offset) {
+  var d = new Date(); d.setDate(d.getDate() + offset);
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+// Same wording as www/notify-format.js and the site's push: "Juan · Corte + barba · mañana 16:00".
 function bookingText(item) {
   var parts = String(item.date || "").split("-");
-  var when = item.time || "";
+  var day = "";
   if (parts.length === 3) {
-    var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12));
-    when = DAYS[date.getUTCDay()] + " " + Number(parts[2]) + " " + MONTHS[Number(parts[1]) - 1] + " " + (item.time || "");
+    if (item.date === localDay(0)) day = "hoy";
+    else if (item.date === localDay(1)) day = "mañana";
+    else {
+      var date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12));
+      day = DAYS[date.getUTCDay()] + " " + Number(parts[2]) + " " + MONTHS[Number(parts[1]) - 1];
+    }
   }
   var first = String(item.customerName || "Cliente").trim().split(/\s+/)[0];
-  return "Nueva reserva: " + first + ", " + (item.serviceName || "") + ", " + when;
+  var when = (day + " " + (item.time || "")).trim();
+  return [first, item.serviceName || "", when].filter(Boolean).join(" · ");
 }
 
 addEventListener("configure", function (resolve, reject, args) {
@@ -58,7 +69,8 @@ addEventListener("checkBookings", async function (resolve, reject) {
       var list = [];
       for (var i = 0; i < data.bookings.length; i++) {
         var item = data.bookings[i];
-        list.push({ id: Number(item.id) % 2000000000, title: "Nueva reserva", body: bookingText(item), autoCancel: true });
+        // Channel "reservas_venta" (created by the app): banner at the top + the "venta" cash-register sound.
+        list.push({ id: Number(item.id) % 2000000000, title: "Nueva reserva 💈", body: bookingText(item), autoCancel: true, channelId: "reservas_venta", sound: "venta" });
       }
       CapacitorNotifications.schedule(list);
     }

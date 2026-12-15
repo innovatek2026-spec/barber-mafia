@@ -7,6 +7,7 @@ import { Camera, LogOut, Settings as Gear } from "lucide-react";
 import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
 import type { Barber, Block, Booking, Schedule } from "@/lib/types";
 import { toChileMobile } from "@/lib/phone";
+import { Agenda, BookingDetail } from "./agenda";
 
 type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean };
 
@@ -57,7 +58,7 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Tab = "agenda" | "horario" | "perfil";
+type Tab = "agenda" | "lista" | "horario" | "perfil";
 
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -78,6 +79,16 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   }, [onLogout]);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { const t = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 30_000); return () => window.clearInterval(t); }, [refresh]);
+  // Back to the app (e.g. after tapping a "Nueva reserva" notification) or a nudge from the app shell: reload now.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    const onMessage = (e: MessageEvent) => { const m = e.data as { source?: string; type?: string } | null; if (m && m.source === "bm-app" && (m.type === "refresh" || m.type === "push")) void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("message", onMessage);
+    return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); window.removeEventListener("message", onMessage); };
+  }, [refresh]);
+  const [openId, setOpenId] = useState<number | null>(null);
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
   const act = async (body: Record<string, unknown>, done: string) => { const r = await api<Record<string, unknown>>("/api/barber", body); say(done); await refresh(); return r; };
   const safe = (body: Record<string, unknown>, done: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
@@ -87,7 +98,10 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       .catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
   };
   if (!data || !schedule) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
-  const active = data.bookings.filter((b) => b.status !== "cancelada");
+  // The agenda also shows the last two weeks; the list and the counters only what is still to come.
+  const active = data.bookings.filter((b) => b.status !== "cancelada" && b.date >= data.today);
+  const opened = openId === null ? undefined : data.bookings.find((b) => b.id === openId);
+  const onStatus = (id: number, status: Booking["status"]) => safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada");
   const pending = active.filter((b) => b.status === "confirmada" && !b.barberConfirmed).length;
   return (
     <main className="pk">
@@ -100,15 +114,18 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       </header>
       {data.suspended && <div className="pk-banner danger"><strong>La barbería tiene el plan suspendido.</strong> Puedes ver tu agenda, pero los cambios están bloqueados hasta que el dueño elija un plan.</div>}
       <nav className="pk-tabs">
-        <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Mi agenda{pending ? ` (${pending})` : ""}</button>
-        <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Mi horario</button>
-        <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Mi perfil</button>
+        <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Agenda</button>
+        <button type="button" className={tab === "lista" ? "active" : ""} onClick={() => setTab("lista")}>Lista{pending ? ` (${pending})` : ""}</button>
+        <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Horario</button>
+        <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Perfil</button>
       </nav>
       {tab === "agenda" && (
+        <Agenda bookings={data.bookings} blocks={data.blocks} today={data.today} columns={[{ id: data.barber.id, name: data.barber.name, schedule: data.barber.schedule }]} onOpen={(b) => setOpenId(b.id)} />
+      )}
+      {tab === "lista" && (
         <section className="pk-section">
           <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
-          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne}
-            onStatus={(id, status) => safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada")} />
+          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} onStatus={onStatus} />
         </section>
       )}
       {tab === "horario" && (
@@ -125,6 +142,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         </section>
       )}
       {tab === "perfil" && <Profile data={data} act={act} say={say} />}
+      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} onConfirm={confirmOne} onStatus={onStatus} />}
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );

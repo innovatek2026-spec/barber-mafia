@@ -18,7 +18,8 @@ export async function GET() {
   const today = todayInChile();
   const [blocks, bookings, [latest]] = await Promise.all([
     getBlocks(shop.id, today, addDays(today, 400), barber.id),
-    getBookings(shop.id, today, addDays(today, 120), barber.id),
+    // From two weeks back: the agenda shows the past days of the week too.
+    getBookings(shop.id, addDays(today, -14), addDays(today, 120), barber.id),
     q<{ id: number }>("select coalesce(max(id), 0)::int id from bm_bookings where shop_id = $1 and barber_id = $2", [shop.id, barber.id]),
   ]);
   return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady() });

@@ -9,12 +9,13 @@ import { PlanTab, type BillingInfo } from "./plan-tab";
 import { LegalLinks } from "./legal";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
 import { toChileMobile } from "@/lib/phone";
+import { Agenda, BookingDetail } from "./agenda";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
-type Tab = "reservas" | "barberos" | "servicios" | "barberia" | "plan";
-const TAB_LABEL: Record<Tab, string> = { reservas: "Reservas", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
+type Tab = "agenda" | "reservas" | "barberos" | "servicios" | "barberia" | "plan";
+const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
 
 export default function AdminApp({ signup = false }: { signup?: boolean }) {
   const [auth, setAuth] = useState<Auth | null>(null);
@@ -120,7 +121,7 @@ function Login({ auth, onDone, onSignup }: { auth: Auth; onDone: () => void; onS
 
 function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }) {
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pago") ? "plan" : "reservas"));
+  const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pago") ? "plan" : "agenda"));
   const [toast, setToast] = useState("");
   const [loadError, setLoadError] = useState("");
   const [past, setPast] = useState(false);
@@ -171,10 +172,11 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       ) : null}
       {(welcome || data.barbers.length === 0) && <Onboarding data={data} link={link} go={setTab} />}
       <nav className="pk-tabs">
-        {(["reservas", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
-          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{TAB_LABEL[t]}</button>
+        {(["agenda", "reservas", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
+          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => { if (t === "agenda") setPast(false); setTab(t); }}>{TAB_LABEL[t]}</button>
         ))}
       </nav>
+      {tab === "agenda" && <AgendaTab data={data} past={past} act={safe} onConfirm={confirmOne} />}
       {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
@@ -205,11 +207,12 @@ function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past
   const [view, setView] = useState<"hoy" | "proximas">("hoy");
   const [barber, setBarber] = useState(0);
   const [showCancelled, setShowCancelled] = useState(false);
-  let list = data.bookings.filter((b) => (!barber || b.barberId === barber) && (showCancelled || b.status !== "cancelada"));
+  // Without "Pasadas" the data starts a week back (for the agenda): the list shows from today.
+  let list = data.bookings.filter((b) => (!barber || b.barberId === barber) && (showCancelled || b.status !== "cancelada") && (past || b.date >= data.today));
   if (!past) list = view === "hoy" ? list.filter((b) => b.date === data.today) : list;
   if (past) list = [...list].reverse();
   const todayCount = data.bookings.filter((b) => b.date === data.today && b.status !== "cancelada").length;
-  const upcoming = data.bookings.filter((b) => b.status === "confirmada").length;
+  const upcoming = data.bookings.filter((b) => b.status === "confirmada" && b.date >= data.today).length;
   return (
     <section className="pk-section">
       <div className="pk-stats"><div><strong>{past ? "—" : todayCount}</strong><small>Hoy</small></div><div><strong>{past ? "—" : upcoming}</strong><small>Por venir</small></div></div>
@@ -228,6 +231,33 @@ function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past
       <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
+    </section>
+  );
+}
+
+/** Calendar view of the shop: one column per barber (day), or one barber with a week view. */
+function AgendaTab({ data, past, act, onConfirm }: { data: Data; past: boolean; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void }) {
+  const [barber, setBarber] = useState(0);
+  const [openId, setOpenId] = useState<number | null>(null);
+  if (past) return <p className="pk-loading">Cargando…</p>;
+  const withBookings = new Set(data.bookings.map((b) => b.barberId));
+  const shown = data.barbers.filter((b) => (barber ? b.id === barber : b.active || withBookings.has(b.id)));
+  const opened = openId === null ? undefined : data.bookings.find((b) => b.id === openId);
+  const address = [data.settings.address, data.settings.city].filter(Boolean).join(", ");
+  return (
+    <section className="pk-section">
+      <div className="pk-filters">
+        <select value={barber} onChange={(e) => setBarber(Number(e.target.value))} aria-label="Barbero">
+          <option value={0}>Todos los barberos (columnas)</option>
+          {data.barbers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </div>
+      {shown.length === 0 ? <p className="pk-muted pk-empty">Agrega a tus barberos para ver la agenda.</p> : (
+        <Agenda key={barber} bookings={data.bookings} blocks={data.blocks} today={data.today} columns={shown.map((b) => ({ id: b.id, name: b.name, schedule: b.schedule }))} onOpen={(b) => setOpenId(b.id)} />
+      )}
+      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={address} showBarber onConfirm={onConfirm}
+        onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
+        onDelete={(id) => { setOpenId(null); act({ action: "deleteBooking", id }, "Reserva eliminada"); }} />}
     </section>
   );
 }

@@ -37,7 +37,8 @@ export async function GET(request: Request) {
     getBarbers(shopId),
     getServices(shopId),
     getBlocks(shopId, today, addDays(today, 400)),
-    getBookings(shopId, past ? addDays(today, -60) : today, past ? addDays(today, -1) : addDays(today, 120)),
+    // Not "past": from a week back, for the agenda's week (the list itself starts today).
+    getBookings(shopId, past ? addDays(today, -60) : addDays(today, -7), past ? addDays(today, -1) : addDays(today, 120)),
     // The central bot's settings only exist when it is switched on (off on the SaaS).
     waBotEnabled() ? waStatus(shopId).catch((error) => { console.error("wa status failed", error); return null; }) : Promise.resolve(null),
     billingInfo(shopId),

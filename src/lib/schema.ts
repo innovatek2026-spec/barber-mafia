@@ -7,6 +7,8 @@ import type { PoolClient } from "pg";
 export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
+/** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
+export const SCHEMA_VERSION = 1;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -274,6 +276,12 @@ export const PLATFORM_TABLES = RLS;
  * concurrent cold starts, SET LOCAL points unqualified DDL at the platform schema.
  */
 export async function migrate(client: PoolClient) {
+  // Fast path (two quick reads): the schema is already at this version.
+  const meta = await client.query(`select to_regclass('${SCHEMA}.bm_meta') is not null as ok`);
+  if (meta.rows[0]?.ok) {
+    const current = await client.query(`select coalesce(max(version), 0) as v from ${SCHEMA}.bm_meta`);
+    if (Number(current.rows[0]?.v) >= SCHEMA_VERSION) return;
+  }
   await client.query("begin");
   try {
     await client.query("select pg_advisory_xact_lock(7270016)");
@@ -289,6 +297,9 @@ export async function migrate(client: PoolClient) {
     }
     await client.query(`insert into bm_subscriptions (shop_id, manual_status, trial_ends_at) select id, true, null from bm_shops where exempt on conflict (shop_id) do nothing`);
     for (const table of RLS) await client.query(`alter table ${table} enable row level security`);
+    await client.query("create table if not exists bm_meta (version int primary key, applied_at timestamptz not null default now())");
+    await client.query("alter table bm_meta enable row level security");
+    await client.query("insert into bm_meta (version) values ($1) on conflict do nothing", [SCHEMA_VERSION]);
     await client.query("commit");
   } catch (error) {
     await client.query("rollback").catch(() => undefined);

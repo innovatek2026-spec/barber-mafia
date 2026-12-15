@@ -134,6 +134,7 @@ function Profile({ data, act, say }: { data: Data; act: (body: Record<string, un
   const b = data.barber;
   const [form, setForm] = useState({ name: b.name, specialty: b.specialty, bio: b.bio, photoId: b.photoId as number | null, photo: b.photo });
   const [password, setPassword] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -141,18 +142,19 @@ function Profile({ data, act, say }: { data: Data; act: (body: Record<string, un
       <div className="pk-card">
         <div className="pk-profile-photo">
           <div className="pk-photo">{form.photo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={form.photo} alt="" /> : <Camera size={26} />}</div>
-          <label className="pk-btn small" style={{ position: "relative", overflow: "hidden", display: "inline-flex", alignItems: "center", cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
+          <input ref={fileRef} type="file" accept="image/*" disabled={busy} tabIndex={-1} aria-hidden="true"
+            style={{ position: "fixed", left: "-9999px", top: 0, width: 1, height: 1, opacity: 0 }}
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              setBusy(true); setError("");
+              try { const up = await uploadPhoto(file, "/api/barber/upload"); setForm((f) => ({ ...f, photoId: up.id, photo: up.url })); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo subir."); }
+              setBusy(false);
+              e.target.value = "";
+            }} />
+          <button type="button" className="pk-btn small" disabled={busy} style={{ opacity: busy ? 0.6 : 1 }} onClick={() => fileRef.current?.click()}>
             {busy ? "Subiendo…" : form.photo ? "Cambiar foto" : "Subir foto"}
-            <input type="file" accept="image/*" disabled={busy} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 0 }}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                setBusy(true); setError("");
-                try { const up = await uploadPhoto(file, "/api/barber/upload"); setForm((f) => ({ ...f, photoId: up.id, photo: up.url })); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo subir."); }
-                setBusy(false);
-                e.target.value = "";
-              }} />
-          </label>
+          </button>
         </div>
         <p className="pk-hint">Ideal: foto recortada (PNG sin fondo), de la cintura hacia arriba. Es la que ven tus clientes al reservar y en su tarjeta.</p>
         <label>Nombre<input value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>

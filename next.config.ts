@@ -1,11 +1,28 @@
 import type { NextConfig } from "next";
 
+// The Android app (Capacitor, origin https://localhost) shows the barber portal (/barbero) in a frame and
+// calls the barber API with a Bearer token.
+const APP_ORIGIN = "https://localhost";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The booking card reads its fonts from disk.
   outputFileTracingIncludes: { "/api/card/[code]": ["./assets/card-fonts/**"] },
   async headers() {
-    return [{ source: "/(.*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }, { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] }];
+    return [
+      { source: "/((?!barbero).*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+      { source: "/barbero", headers: [{ key: "Content-Security-Policy", value: `frame-ancestors 'self' ${APP_ORIGIN} http://localhost capacitor://localhost` }] },
+      { source: "/(.*)", headers: [{ key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }] },
+      {
+        source: "/api/barber/:path*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: APP_ORIGIN },
+          { key: "Access-Control-Allow-Headers", value: "Authorization, Content-Type" },
+          { key: "Access-Control-Allow-Methods", value: "GET, POST, OPTIONS" },
+          { key: "Vary", value: "Origin" },
+        ],
+      },
+    ];
   },
 };
 

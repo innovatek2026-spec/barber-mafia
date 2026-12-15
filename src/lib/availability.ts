@@ -26,15 +26,15 @@ export async function availability(opts: { barber: Barber; duration: number; dat
   if (date < now.date || date > addDays(now.date, opts.bookingDays)) return { closed: true, slots: [] };
   const run = async <T,>(sql: string, params: unknown[]) => (opts.client ? (await opts.client.query(sql, params)).rows : await q(sql, params)) as T[];
   const blockRows = await run<Record<string, unknown>>(
-    "select barber_id, to_char(start_date,'YYYY-MM-DD') s, to_char(end_date,'YYYY-MM-DD') e, start_time, end_time from bm_blocks where start_date <= $1 and end_date >= $1 and (barber_id is null or barber_id = $2)",
-    [date, barber.id],
+    "select barber_id, to_char(start_date,'YYYY-MM-DD') s, to_char(end_date,'YYYY-MM-DD') e, start_time, end_time from bm_blocks where start_date <= $1 and end_date >= $1 and shop_id = $3 and (barber_id is null or barber_id = $2)",
+    [date, barber.id, barber.shopId],
   );
   const blocks: Block[] = blockRows.map((r, i) => ({ id: i, barberId: r.barber_id == null ? null : Number(r.barber_id), startDate: String(r.s), endDate: String(r.e), startTime: (r.start_time as string) || null, endTime: (r.end_time as string) || null, reason: "" }));
   if (dayClosed(barber, blocks, date)) return { closed: true, slots: [] };
   const hours = barber.schedule[weekday(date)];
   const busy: Range[] = hours.breaks.map((b) => [toMin(b.start), toMin(b.end)] as Range);
   for (const b of blocks) if (b.startTime && b.endTime) busy.push([toMin(b.startTime), toMin(b.endTime)]);
-  const bookings = await run<{ start_min: number; end_min: number; id: number }>("select id, start_min, end_min from bm_bookings where barber_id = $1 and day = $2 and status <> 'cancelada'", [barber.id, date]);
+  const bookings = await run<{ start_min: number; end_min: number; id: number }>("select id, start_min, end_min from bm_bookings where barber_id = $1 and day = $2 and shop_id = $3 and status <> 'cancelada'", [barber.id, date, barber.shopId]);
   for (const b of bookings) if (b.id !== opts.ignoreBookingId) busy.push([Number(b.start_min), Number(b.end_min)]);
   const open = toMin(hours.start);
   const close = toMin(hours.end);

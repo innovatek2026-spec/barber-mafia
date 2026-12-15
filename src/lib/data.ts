@@ -1,5 +1,5 @@
-import { ensureBookingCodes } from "./codes";
 import { q } from "./db";
+import { getShop } from "./shop";
 import type { Barber, Block, Booking, DayHours, PublicBarber, PublicService, PublicSettings, Schedule, Service, Settings } from "./types";
 import { isTime, toTime } from "./time";
 
@@ -23,42 +23,35 @@ export function cleanSchedule(input: unknown): Schedule {
 type Row = Record<string, unknown>;
 const str = (v: unknown) => (v == null ? "" : String(v));
 
-export async function getSettings(): Promise<Settings & { hasPassword: boolean }> {
-  const [row] = await q<Row>("select * from bm_settings where id = 1");
-  return {
-    shopName: str(row?.shop_name) || "Barber Mafia",
-    tagline: str(row?.tagline),
-    city: str(row?.city),
-    address: str(row?.address),
-    whatsapp: str(row?.whatsapp),
-    instagram: str(row?.instagram),
-    ownerEmail: str(row?.owner_email),
-    slotStep: Number(row?.slot_step) || 30,
-    bookingDays: Number(row?.booking_days) || 30,
-    hasPassword: Boolean(row?.owner_password),
-  };
+/** One shop's settings (throws when the shop does not exist: callers pass ids from sessions or the database). */
+export async function getSettings(shopId: number): Promise<Settings & { hasPassword: boolean }> {
+  const shop = await getShop(shopId);
+  if (!shop) throw new Error(`Barbería ${shopId} no encontrada`);
+  return shop;
 }
-export const publicSettings = (s: Settings): PublicSettings => ({ shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, bookingDays: s.bookingDays });
+export const publicSettings = (s: Settings): PublicSettings => ({ slug: s.slug, shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, bookingDays: s.bookingDays });
 
 const barberFrom = (r: Row): Barber => ({
-  id: Number(r.id), name: str(r.name), specialty: str(r.specialty), photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id),
+  id: Number(r.id), shopId: Number(r.shop_id), name: str(r.name), specialty: str(r.specialty), bio: str(r.bio), photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id),
   sort: Number(r.sort), active: Boolean(r.active), schedule: cleanSchedule(r.schedule), email: str(r.email), hasLogin: Boolean(r.email && r.password_hash),
 });
-export async function getBarbers(onlyActive = false): Promise<Barber[]> {
-  return (await q<Row>(`select * from bm_barbers where not deleted ${onlyActive ? "and active" : ""} order by sort, id`)).map(barberFrom);
+export async function getBarbers(shopId: number, onlyActive = false): Promise<Barber[]> {
+  return (await q<Row>(`select * from bm_barbers where shop_id = $1 and not deleted ${onlyActive ? "and active" : ""} order by sort, id`, [shopId])).map(barberFrom);
 }
-export async function getBarber(id: number): Promise<Barber | null> {
-  const [row] = await q<Row>("select * from bm_barbers where id = $1 and not deleted", [id]);
+/** A barber of this shop (shopId required: a barber id from another shop finds nothing). */
+export async function getBarber(shopId: number, id: number): Promise<Barber | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const [row] = await q<Row>("select * from bm_barbers where id = $1 and shop_id = $2 and not deleted", [id, shopId]);
   return row ? barberFrom(row) : null;
 }
-export const publicBarber = (b: Barber): PublicBarber => ({ id: b.id, name: b.name, specialty: b.specialty, photo: b.photo, workDays: b.schedule.map((d) => d.open) });
+export const publicBarber = (b: Barber): PublicBarber => ({ id: b.id, name: b.name, specialty: b.specialty, bio: b.bio, photo: b.photo, workDays: b.schedule.map((d) => d.open) });
 
 const serviceFrom = (r: Row): Service => ({
   id: Number(r.id), name: str(r.name), description: str(r.description), price: Number(r.price), duration: Number(r.duration),
   photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id), caption: str(r.caption), sort: Number(r.sort), active: Boolean(r.active),
 });
-export async function getServices(onlyActive = false): Promise<Service[]> {
-  return (await q<Row>(`select * from bm_services where not deleted ${onlyActive ? "and active" : ""} order by sort, id`)).map(serviceFrom);
+export async function getServices(shopId: number, onlyActive = false): Promise<Service[]> {
+  return (await q<Row>(`select * from bm_services where shop_id = $1 and not deleted ${onlyActive ? "and active" : ""} order by sort, id`, [shopId])).map(serviceFrom);
 }
 export const publicService = (s: Service): PublicService => ({ id: s.id, name: s.name, description: s.description, price: s.price, duration: s.duration, photo: s.photo, caption: s.caption });
 
@@ -67,10 +60,10 @@ const blockFrom = (r: Row): Block => ({
   startTime: r.start_time ? str(r.start_time) : null, endTime: r.end_time ? str(r.end_time) : null, reason: str(r.reason),
 });
 /** Blocks touching [from, to], of one barber plus the shop-wide ones (barberId undefined = all). */
-export async function getBlocks(from: string, to: string, barberId?: number): Promise<Block[]> {
-  const params: unknown[] = [from, to];
-  let where = "end_date >= $1 and start_date <= $2";
-  if (barberId !== undefined) { params.push(barberId); where += " and (barber_id is null or barber_id = $3)"; }
+export async function getBlocks(shopId: number, from: string, to: string, barberId?: number): Promise<Block[]> {
+  const params: unknown[] = [from, to, shopId];
+  let where = "end_date >= $1 and start_date <= $2 and shop_id = $3";
+  if (barberId !== undefined) { params.push(barberId); where += " and (barber_id is null or barber_id = $4)"; }
   return (await q<Row>(`select id, barber_id, to_char(start_date,'YYYY-MM-DD') start_date, to_char(end_date,'YYYY-MM-DD') end_date, start_time, end_time, reason from bm_blocks where ${where} order by start_date, id`, params)).map(blockFrom);
 }
 
@@ -78,13 +71,12 @@ export const bookingFrom = (r: Row): Booking => ({
   id: Number(r.id), barberId: Number(r.barber_id), serviceId: r.service_id == null ? null : Number(r.service_id), barberName: str(r.barber_name), serviceName: str(r.service_name),
   price: Number(r.price), duration: Number(r.duration), date: str(r.day), time: toTime(Number(r.start_min)), endTime: toTime(Number(r.end_min)),
   name: str(r.client_name), phone: str(r.client_phone), email: str(r.client_email), status: str(r.status) as Booking["status"], createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : str(r.created_at), code: str(r.code),
-  waConfirmed: Boolean(r.wa_confirmed_at),
+  waConfirmed: Boolean(r.wa_confirmed_at), barberConfirmed: Boolean(r.barber_confirmed_at), confirmChannel: r.confirm_channel ? str(r.confirm_channel) : null,
 });
-export const BOOKING_COLS = "id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at";
-export async function getBookings(from: string, to: string, barberId?: number): Promise<Booking[]> {
-  const params: unknown[] = [from, to];
-  let where = "day between $1 and $2";
-  if (barberId !== undefined) { params.push(barberId); where += " and barber_id = $3"; }
-  await ensureBookingCodes();
+export const BOOKING_COLS = "id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at, barber_confirmed_at, confirm_channel";
+export async function getBookings(shopId: number, from: string, to: string, barberId?: number): Promise<Booking[]> {
+  const params: unknown[] = [from, to, shopId];
+  let where = "day between $1 and $2 and shop_id = $3";
+  if (barberId !== undefined) { params.push(barberId); where += " and barber_id = $4"; }
   return (await q<Row>(`select ${BOOKING_COLS} from bm_bookings where ${where} order by day, start_min, id`, params)).map(bookingFrom);
 }

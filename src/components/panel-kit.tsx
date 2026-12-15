@@ -2,9 +2,10 @@
 
 // Pieces shared by the owner panel (/admin) and the barber portal (/barbero).
 import { useState } from "react";
-import { Download, Plus, Send, Trash2 } from "lucide-react";
+import { CheckCircle2, Download, Plus, Send, Trash2 } from "lucide-react";
 import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { Block, Booking, DayHours, Schedule } from "@/lib/types";
+import { barberConfirmText } from "@/lib/wa-text";
 
 export const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -14,8 +15,15 @@ export function shortDate(date: string) {
   return `${DAY_NAMES[v.getUTCDay()].slice(0, 3)} ${v.getUTCDate()} ${MONTHS[v.getUTCMonth()]}`;
 }
 
+// Inside the Android app the barber portal runs in a frame: the session travels as a Bearer token.
+const TOKEN_KEY = "bm_barber_token";
+export const appMode = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("app") === "1";
+export function appToken() { try { return appMode() ? window.localStorage.getItem(TOKEN_KEY) ?? "" : ""; } catch { return ""; } }
+export function storeAppToken(token: string) { try { if (token) window.localStorage.setItem(TOKEN_KEY, token); else window.localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ } }
+const authHeader = (): Record<string, string> => { const token = appToken(); return token ? { Authorization: `Bearer ${token}` } : {}; };
+
 export async function api<T = Record<string, unknown>>(url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const response = await fetch(url, body === undefined ? { cache: "no-store", headers: authHeader() } : { method: "POST", headers: { "Content-Type": "application/json", ...authHeader() }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.error || "Algo falló. Inténtalo de nuevo."), { status: response.status });
   return data as T;
@@ -35,7 +43,7 @@ async function decodeImage(file: File): Promise<ImageBitmap | HTMLImageElement> 
 }
 
 /** Shrinks a photo in the browser (keeping transparency for PNG/WEBP cut-outs) and uploads it. */
-export async function uploadPhoto(file: File): Promise<{ id: number; url: string }> {
+export async function uploadPhoto(file: File, endpoint = "/api/admin/upload"): Promise<{ id: number; url: string }> {
   const bitmap = await decodeImage(file);
   const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -49,7 +57,7 @@ export async function uploadPhoto(file: File): Promise<{ id: number; url: string
   if (!blob) throw new Error("No pudimos leer esa imagen.");
   const form = new FormData();
   form.append("file", blob, `foto.${blob.type.split("/")[1]}`);
-  const response = await fetch("/api/admin/upload", { method: "POST", body: form });
+  const response = await fetch(endpoint, { method: "POST", body: form, headers: authHeader() });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "No pudimos subir la foto.");
   return data;
@@ -83,7 +91,7 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
   );
 }
 
-export function BlocksEditor({ blocks, onAdd, onDelete, today, label }: { blocks: Block[]; onAdd: (b: { startDate: string; endDate: string; startTime: string; endTime: string; reason: string }) => Promise<void>; onDelete: (id: number) => Promise<void>; today: string; label: string }) {
+export function BlocksEditor({ blocks, onAdd, onDelete, today, label }: { blocks: Block[]; onAdd: (b: { startDate: string; endDate: string; startTime: string; endTime: string; reason: string }) => Promise<unknown>; onDelete: (id: number) => Promise<unknown>; today: string; label: string }) {
   const [form, setForm] = useState({ startDate: today, endDate: today, allDay: true, startTime: "14:00", endTime: "16:00", reason: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -121,21 +129,28 @@ export function BlocksEditor({ blocks, onAdd, onDelete, today, label }: { blocks
   );
 }
 
-/** "Enviar confirmación al cliente": the booking card + a short message, through the share sheet (pick the client's chat in WhatsApp). */
-function SendConfirmation({ booking }: { booking: Booking }) {
+/** The confirmation text, the same words the WhatsApp bot sends ("Listo… ✅ Confirmado"). */
+export const confirmationText = (b: Booking, address: string) => barberConfirmText({ name: b.name, date: b.date, time: b.time, service: b.serviceName, barber: b.barberName, address });
+
+/** "Enviar confirmación al cliente": the booking card + the confirmation text, through the share sheet (pick the client's chat in WhatsApp), or wa.me. */
+export function SendConfirmation({ booking, address, highlight }: { booking: Booking; address: string; highlight?: boolean }) {
   const [note, setNote] = useState("");
   const first = booking.name.trim().split(/\s+/)[0] || booking.name;
-  const message = `¡Perfecto, ${first}! Tu reserva quedó confirmada. Te esperamos 💈\nSi necesitas moverla o cancelarla, escríbenos por aquí.`;
+  const message = confirmationText(booking, address);
   async function send() {
     setNote("");
     const result = await shareCard(booking.code, message);
     if (result === "retry") setNote("Imagen lista: toca de nuevo para enviarla.");
     if (result !== "fallback") return;
     const digits = booking.phone.replace(/\D/g, "");
-    openLink(`https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n${cardUrl(booking.code)}`)}`);
+    const href = `https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n\n${cardUrl(booking.code)}`)}`;
+    // In the Android app the shell opens WhatsApp (links cannot leave the frame).
+    if (appMode() && window.parent !== window) { window.parent.postMessage({ source: "bm-portal", type: "openExternal", url: href }, "*"); return; }
+    openLink(href);
   }
   return (
-    <div className="pk-send">
+    <div className={`pk-send ${highlight ? "pk-send-hl" : ""}`}>
+      {highlight && <small className="pk-send-note">El WhatsApp automático no pudo escribirle (el cliente no ha escrito al bot en las últimas 24 h). Envíale la confirmación tú:</small>}
       <button type="button" className="pk-btn small pk-send-btn" onPointerDown={() => void preloadCard(booking.code)} onClick={() => void send()}><Send size={14} aria-hidden="true" /> Enviar confirmación al cliente</button>
       <a className="pk-send-dl" href={cardPath(booking.code)} download={`cita-${first.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "")}-${booking.date}.png`}><Download size={14} aria-hidden="true" /> Descargar imagen</a>
       {note && <small className="pk-send-note" role="status">{note}</small>}
@@ -144,7 +159,7 @@ function SendConfirmation({ booking }: { booking: Booking }) {
 }
 
 const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada" } as const;
-export function BookingList({ bookings, onStatus, onDelete, showBarber, empty }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; showBarber: boolean; empty: string }) {
+export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarber, empty, address = "", fallbackFor = 0 }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; showBarber: boolean; empty: string; address?: string; fallbackFor?: number }) {
   if (!bookings.length) return <p className="pk-muted pk-empty">{empty}</p>;
   const days = [...new Set(bookings.map((b) => b.date))];
   return (
@@ -160,11 +175,15 @@ export function BookingList({ bookings, onStatus, onDelete, showBarber, empty }:
                 <span>{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
                 <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">{b.phone}</a>
                 <em className={`pk-status st-${b.status}`}>{STATUS_LABEL[b.status]} · Nº {String(b.id).padStart(4, "0")}</em>
-                {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ Confirmó por WhatsApp</em>}
-                {b.status === "confirmada" && b.code && <SendConfirmation booking={b} />}
+                {b.status === "confirmada" && (b.barberConfirmed
+                  ? <em className="pk-wa-ok"><CheckCircle2 size={13} aria-hidden="true" /> Confirmada por el barbero{b.confirmChannel === "whatsapp" ? " · enviada por WhatsApp" : ""}</em>
+                  : <em className="pk-pending">Pendiente de confirmar</em>)}
+                {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ El cliente confirmó por WhatsApp</em>}
+                {b.status === "confirmada" && b.code && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} highlight={fallbackFor === b.id} />}
               </div>
               <div className="pk-booking-actions">
-                {b.status === "confirmada" && <button type="button" className="pk-btn small" onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}
+                {b.status === "confirmada" && onConfirm && !b.barberConfirmed && <button type="button" className="pk-btn small pk-confirm" onClick={() => onConfirm(b.id)}>Confirmar cita</button>}
+                {b.status === "confirmada" && <button type="button" className={`pk-btn small ${onConfirm && !b.barberConfirmed ? "ghost" : ""}`} onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}
                 {b.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Cancelar la cita de ${b.name}?`)) onStatus(b.id, "cancelada"); }}>Cancelar</button>}
                 {b.status !== "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onStatus(b.id, "confirmada")}>Reactivar</button>}
                 {onDelete && b.status === "cancelada" && <button type="button" className="pk-icon" aria-label="Eliminar" onClick={() => { if (confirm("¿Eliminar esta reserva para siempre?")) onDelete(b.id); }}><Trash2 size={16} /></button>}

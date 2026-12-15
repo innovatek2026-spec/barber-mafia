@@ -1,65 +1,94 @@
-import { readSession } from "@/lib/auth";
-import { cleanSchedule, getBarbers, getBlocks, getBookings, getServices, getSettings } from "@/lib/data";
-import { q } from "@/lib/db";
+import { billingInfo, cancelSubscription, startCheckout, syncSubscription } from "@/lib/billing";
+import { clearSession } from "@/lib/auth";
+import { cleanSchedule, getBarbers, getBlocks, getBookings, getServices } from "@/lib/data";
+import { q, tx } from "@/lib/db";
+import { ownerContext } from "@/lib/guard";
 import { fail, int, ok, text, toMobile } from "@/lib/http";
-import { addBlock, idOf, setBookingStatus } from "@/lib/manage";
+import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { mailReady } from "@/lib/mail";
+import { isEmail } from "@/lib/owner";
 import { hashPassword } from "@/lib/passwords";
+import { superEmail } from "@/lib/platform";
+import { confirmBooking } from "@/lib/confirm";
 import { addDays, todayInChile } from "@/lib/time";
-import { DEFAULT_GREETING, ensureWa, waStatus } from "@/lib/whatsapp";
+import { DEFAULT_GREETING, waStatus } from "@/lib/whatsapp";
+import type { Settings } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+const origin = (request: Request) => {
+  const url = new URL(request.url);
+  const host = request.headers.get("x-forwarded-host") ?? url.host;
+  const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  return `${proto}://${host}`;
+};
+
 export async function GET(request: Request) {
-  if (!(await readSession("owner"))) return fail("Inicia sesión.", 401);
+  const ctx = await ownerContext();
+  if (!ctx) return fail("Inicia sesión.", 401);
+  const shopId = ctx.shop.id;
   const url = new URL(request.url);
   const today = todayInChile();
   const past = url.searchParams.get("past") === "1";
-  const [settings, barbers, services, blocks, bookings, whatsapp] = await Promise.all([
-    getSettings(),
-    getBarbers(),
-    getServices(),
-    getBlocks(today, addDays(today, 400)),
-    getBookings(past ? addDays(today, -60) : today, past ? addDays(today, -1) : addDays(today, 120)),
-    waStatus().catch((error) => { console.error("wa status failed", error); return null; }),
+  // Back from Mercado Pago's checkout: read the subscription right away.
+  if (url.searchParams.get("sync") === "1") await syncSubscription(shopId, 15_000).catch((error) => console.error("billing sync failed", error));
+  const [barbers, services, blocks, bookings, whatsapp, billing] = await Promise.all([
+    getBarbers(shopId),
+    getServices(shopId),
+    getBlocks(shopId, today, addDays(today, 400)),
+    getBookings(shopId, past ? addDays(today, -60) : today, past ? addDays(today, -1) : addDays(today, 120)),
+    waStatus(shopId).catch((error) => { console.error("wa status failed", error); return null; }),
+    billingInfo(shopId),
   ]);
-  return ok({ today, settings, mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp });
+  const { ownerEmail, ...settings } = ctx.shop;
+  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp, billing });
 }
 
 export async function POST(request: Request) {
-  if (!(await readSession("owner"))) return fail("Inicia sesión.", 401);
+  const ctx = await ownerContext();
+  if (!ctx) return fail("Inicia sesión.", 401);
   const body = await request.json().catch(() => null);
   if (!body) return fail("Solicitud no válida.");
-  const error = await run(body);
-  return error ? fail(error) : ok();
+  const result = await run(ctx.shop, body, request);
+  if (typeof result === "string") return fail(result);
+  if (result && typeof result.failStatus === "number") return fail(String(result.error), result.failStatus);
+  return ok(result ?? { ok: true });
 }
 
-async function run(body: Record<string, unknown>): Promise<string | null> {
+type Result = string | null | Record<string, unknown>;
+
+async function run(shop: Settings, body: Record<string, unknown>, request: Request): Promise<Result> {
+  const shopId = shop.id;
   switch (body.action) {
     case "saveSettings": {
       const shopName = text(body.shopName, 60);
       if (shopName.length < 2) return "Escribe el nombre de la barbería.";
-      const whatsapp = toMobile(text(body.whatsapp, 30));
-      if (!whatsapp) return "Revisa el número de WhatsApp (ej: +56 9 4426 8291).";
+      const whatsapp = text(body.whatsapp, 30) ? toMobile(text(body.whatsapp, 30)) : "";
+      if (whatsapp === null) return "Revisa el número de WhatsApp (ej: +56 9 4426 8291).";
       const ownerEmail = text(body.ownerEmail, 160).toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) return "Revisa el correo del dueño.";
+      if (!isEmail(ownerEmail)) return "Revisa el correo del dueño.";
+      if (ownerEmail !== shop.ownerEmail.toLowerCase() && ownerEmail === superEmail()) return "Ese correo no está disponible.";
       const slotStep = [10, 15, 20, 30, 45, 60].includes(int(body.slotStep)) ? int(body.slotStep) : 30;
       const bookingDays = Math.min(120, Math.max(7, int(body.bookingDays) || 30));
-      await q("update bm_settings set shop_name=$1, tagline=$2, city=$3, address=$4, whatsapp=$5, instagram=$6, owner_email=$7, slot_step=$8, booking_days=$9, updated_at=now() where id=1",
-        [shopName, text(body.tagline, 120), text(body.city, 60), text(body.address, 160), whatsapp, text(body.instagram, 60).replace(/^@/, ""), ownerEmail, slotStep, bookingDays]);
+      try {
+        await q("update bm_shops set shop_name=$1, tagline=$2, city=$3, address=$4, whatsapp=$5, instagram=$6, owner_email=$7, slot_step=$8, booking_days=$9, updated_at=now() where id=$10",
+          [shopName, text(body.tagline, 120), text(body.city, 60), text(body.address, 160), whatsapp, text(body.instagram, 60).replace(/^@/, ""), ownerEmail, slotStep, bookingDays, shopId]);
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") return "Ese correo ya es dueño de otra barbería.";
+        throw error;
+      }
       return null;
     }
     case "saveWhatsapp": {
-      await ensureWa();
       const greeting = typeof body.greeting === "string" ? body.greeting.replace(/\r/g, "").trim().slice(0, 900) : "";
       // Saving the default text stores nothing, so future default changes reach it.
-      await q("update bm_settings set wa_enabled=$1, wa_greeting=$2, updated_at=now() where id=1", [body.enabled !== false, greeting === DEFAULT_GREETING ? "" : greeting]);
+      await q("update bm_shops set wa_enabled=$1, wa_greeting=$2, updated_at=now() where id=$3", [body.enabled !== false, greeting === DEFAULT_GREETING ? "" : greeting, shopId]);
       return null;
     }
     case "setPassword": {
       const password = text(body.password, 200);
       if (password.length < 8) return "Usa al menos 8 caracteres.";
-      await q("update bm_settings set owner_password=$1 where id=1", [hashPassword(password)]);
+      await q("update bm_shops set owner_password=$1 where id=$2", [hashPassword(password), shopId]);
       return null;
     }
     case "saveBarber": {
@@ -67,19 +96,21 @@ async function run(body: Record<string, unknown>): Promise<string | null> {
       const name = text(body.name, 60);
       if (name.length < 2) return "Escribe el nombre del barbero.";
       const email = text(body.email, 160).toLowerCase();
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Revisa el correo del barbero.";
+      if (email && !isEmail(email)) return "Revisa el correo del barbero.";
       const password = text(body.password, 200);
       if (password && password.length < 6) return "La contraseña del barbero debe tener al menos 6 caracteres.";
-      const photoId = idOf(body.photoId) || null;
+      const photoId = await ownImage(shopId, body.photoId);
       const schedule = JSON.stringify(cleanSchedule(body.schedule));
       try {
         if (id) {
-          await q("update bm_barbers set name=$1, specialty=$2, photo_id=$3, active=$4, schedule=$5, email=nullif($6,'') where id=$7 and not deleted", [name, text(body.specialty, 60), photoId, body.active !== false, schedule, email, id]);
-          if (password) await q("update bm_barbers set password_hash=$1 where id=$2", [hashPassword(password), id]);
-          if (!email) await q("update bm_barbers set password_hash=null where id=$1", [id]);
+          const rows = await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4, active=$5, schedule=$6, email=nullif($7,'') where id=$8 and shop_id=$9 and not deleted returning id",
+            [name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, id, shopId]);
+          if (!rows.length) return "Ese barbero no existe.";
+          if (password) await q("update bm_barbers set password_hash=$1 where id=$2 and shop_id=$3", [hashPassword(password), id, shopId]);
+          if (!email) await q("update bm_barbers set password_hash=null where id=$1 and shop_id=$2", [id, shopId]);
         } else {
-          await q("insert into bm_barbers (name, specialty, photo_id, active, schedule, email, password_hash, sort) values ($1,$2,$3,$4,$5,nullif($6,''),$7,(select coalesce(max(sort),0)+1 from bm_barbers))",
-            [name, text(body.specialty, 60), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null]);
+          await q("insert into bm_barbers (shop_id, name, specialty, bio, photo_id, active, schedule, email, password_hash, sort) values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,(select coalesce(max(sort),0)+1 from bm_barbers where shop_id=$1))",
+            [shopId, name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null]);
         }
       } catch (error) {
         if ((error as { code?: string }).code === "23505") return "Ese correo ya lo usa otro barbero.";
@@ -89,9 +120,9 @@ async function run(body: Record<string, unknown>): Promise<string | null> {
     }
     case "deleteBarber": {
       const id = idOf(body.id);
-      const [future] = await q<{ n: number }>("select count(*)::int n from bm_bookings where barber_id=$1 and day >= $2 and status='confirmada'", [id, todayInChile()]);
+      const [future] = await q<{ n: number }>("select count(*)::int n from bm_bookings where barber_id=$1 and shop_id=$2 and day >= $3 and status='confirmada'", [id, shopId, todayInChile()]);
       if (Number(future?.n) > 0 && !body.force) return `Este barbero tiene ${future.n} reserva(s) por venir. Cancélalas primero o márcalo como inactivo.`;
-      await q("update bm_barbers set deleted=true, active=false, email=null, password_hash=null where id=$1", [id]);
+      await q("update bm_barbers set deleted=true, active=false, email=null, password_hash=null where id=$1 and shop_id=$2", [id, shopId]);
       return null;
     }
     case "saveService": {
@@ -102,35 +133,73 @@ async function run(body: Record<string, unknown>): Promise<string | null> {
       if (name.length < 2) return "Escribe el nombre del servicio.";
       if (!(price >= 0 && price <= 10_000_000)) return "Revisa el precio.";
       if (!(duration >= 5 && duration <= 600)) return "La duración debe estar entre 5 y 600 minutos.";
-      const values = [name, text(body.description, 140), price, duration, idOf(body.photoId) || null, text(body.caption, 60), body.active !== false];
-      if (id) await q("update bm_services set name=$1, description=$2, price=$3, duration=$4, photo_id=$5, caption=$6, active=$7 where id=$8 and not deleted", [...values, id]);
-      else await q("insert into bm_services (name, description, price, duration, photo_id, caption, active, sort) values ($1,$2,$3,$4,$5,$6,$7,(select coalesce(max(sort),0)+1 from bm_services))", values);
+      const values = [name, text(body.description, 140), price, duration, await ownImage(shopId, body.photoId), text(body.caption, 60), body.active !== false];
+      if (id) {
+        const rows = await q("update bm_services set name=$1, description=$2, price=$3, duration=$4, photo_id=$5, caption=$6, active=$7 where id=$8 and shop_id=$9 and not deleted returning id", [...values, id, shopId]);
+        if (!rows.length) return "Ese servicio no existe.";
+      } else {
+        await q("insert into bm_services (name, description, price, duration, photo_id, caption, active, shop_id, sort) values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(sort),0)+1 from bm_services where shop_id=$8))", [...values, shopId]);
+      }
       return null;
     }
     case "deleteService":
-      await q("update bm_services set deleted=true, active=false where id=$1", [idOf(body.id)]);
+      await q("update bm_services set deleted=true, active=false where id=$1 and shop_id=$2", [idOf(body.id), shopId]);
       return null;
     case "move": {
       const table = body.kind === "service" ? "bm_services" : "bm_barbers";
-      const rows = await q<{ id: number }>(`select id from ${table} where not deleted order by sort, id`);
+      const rows = await q<{ id: number }>(`select id from ${table} where shop_id=$1 and not deleted order by sort, id`, [shopId]);
       const ids = rows.map((r) => Number(r.id));
       const at = ids.indexOf(idOf(body.id));
       const to = at + (int(body.delta) < 0 ? -1 : 1);
       if (at < 0 || to < 0 || to >= ids.length) return null;
       [ids[at], ids[to]] = [ids[to], ids[at]];
-      for (const [i, id] of ids.entries()) await q(`update ${table} set sort=$1 where id=$2`, [i, id]);
+      for (const [i, id] of ids.entries()) await q(`update ${table} set sort=$1 where id=$2 and shop_id=$3`, [i, id, shopId]);
       return null;
     }
     case "addBlock":
-      return addBlock(body, idOf(body.barberId) || null);
+      return addBlock(shopId, body, idOf(body.barberId) || null);
     case "deleteBlock":
-      await q("delete from bm_blocks where id=$1", [idOf(body.id)]);
+      await q("delete from bm_blocks where id=$1 and shop_id=$2", [idOf(body.id), shopId]);
       return null;
     case "setBookingStatus":
-      return setBookingStatus(idOf(body.id), body.status);
+      return setBookingStatus(shopId, idOf(body.id), body.status);
+    case "confirmBooking": {
+      const result = await confirmBooking(shopId, idOf(body.id));
+      return typeof result === "string" ? result : { ok: true, ...result };
+    }
     case "deleteBooking":
-      await q("delete from bm_bookings where id=$1", [idOf(body.id)]);
+      await q("delete from bm_bookings where id=$1 and shop_id=$2", [idOf(body.id), shopId]);
       return null;
+    // ——— Plan y pago ———
+    case "checkout": {
+      const result = await startCheckout(shopId, shop.shopName, body.plan, body.payerEmail, origin(request));
+      return result.ok ? { ok: true, url: result.url } : { failStatus: result.status ?? 400, error: result.error };
+    }
+    case "cancelSubscription": {
+      const result = await cancelSubscription(shopId);
+      return result.ok ? null : result.error;
+    }
+    case "syncBilling": {
+      const result = await syncSubscription(shopId).catch(() => ({ ok: false as const, error: "No pudimos consultar Mercado Pago." }));
+      return result.ok ? null : result.error;
+    }
+    // ——— Borrar la barbería (pide escribir su enlace) ———
+    case "deleteShop": {
+      if (shop.exempt) return "La barbería de demostración no se puede borrar.";
+      if (text(body.confirm, 60) !== shop.slug) return `Para borrarla escribe exactamente: ${shop.slug}`;
+      const [sub] = await q<{ mp_status: string | null }>("select mp_status from bm_subscriptions where shop_id = $1", [shopId]);
+      if (sub?.mp_status === "authorized") return "Primero cancela tu suscripción en «Plan y pago».";
+      await tx(async (client) => {
+        for (const table of ["bm_barber_devices", "bm_bookings", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
+        await client.query("delete from bm_barbers where shop_id = $1", [shopId]);
+        await client.query("delete from bm_services where shop_id = $1", [shopId]);
+        await client.query("delete from bm_images where shop_id = $1", [shopId]);
+        await client.query("update bm_wa_chats set shop_id = null where shop_id = $1", [shopId]);
+        await client.query("delete from bm_shops where id = $1 and not exempt", [shopId]);
+      });
+      await clearSession("owner");
+      return null;
+    }
     default:
       return "Acción no válida.";
   }

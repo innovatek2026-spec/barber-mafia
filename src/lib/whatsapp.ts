@@ -10,10 +10,13 @@
 // Free-form messages only go out inside WhatsApp's 24-hour customer window; outside it they are skipped and logged.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { getSettings } from "./data";
-import { q } from "./db";
-import { ensureBookingCodes } from "./codes";
+import { q, ready } from "./db";
 import { sendMail, mailReady } from "./mail";
-import { addDays, longDate, todayInChile, toTime } from "./time";
+import { DEMO_SHOP_ID } from "./schema";
+import { toTime } from "./time";
+import { bookingText, barberConfirmText, cleanName, confirmedCaption, firstName } from "./wa-text";
+
+export { bookingText, barberConfirmText, confirmedCaption };
 
 const env = (key: string) => process.env[key]?.trim() ?? "";
 const GRAPH_VERSION = "v21.0";
@@ -32,42 +35,24 @@ export function waConfig() {
 }
 /** Can the bot send messages at all? */
 export const waReady = () => Boolean(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
-export const siteUrl = () => (env("SITE_URL") || "https://barber-mafia.vercel.app").replace(/\/$/, "");
+/** Where links in messages point: this deployment on a Vercel preview, else SITE_URL. */
+export const siteUrl = () =>
+  (env("VERCEL_ENV") === "preview" && env("VERCEL_URL") ? `https://${env("VERCEL_URL")}` : env("SITE_URL") || "https://barber-mafia.vercel.app").replace(/\/$/, "");
 export const webhookUrl = () => `${siteUrl()}/api/whatsapp`;
 export const verifyTokenValue = () => env("WA_VERIFY_TOKEN");
 
-// ---------- schema (added on first use, like the booking codes) ----------
-const state = globalThis as unknown as { bmWa?: Promise<void> };
-export function ensureWa() {
-  if (!state.bmWa) {
-    state.bmWa = (async () => {
-      await ensureBookingCodes();
-      await q("alter table bm_settings add column if not exists wa_enabled boolean not null default true");
-      await q("alter table bm_settings add column if not exists wa_greeting text not null default ''");
-      await q(`create table if not exists bm_wa_chats (
-        wa_id text primary key, name text not null default '', last_inbound_at timestamptz, paused_until timestamptz,
-        state text not null default '', created_at timestamptz not null default now(), updated_at timestamptz not null default now())`);
-      await q(`create table if not exists bm_wa_events (
-        id bigserial primary key, wa_id text not null default '', direction text not null, kind text not null default '',
-        msg_id text, detail text not null default '', created_at timestamptz not null default now())`);
-      await q("create unique index if not exists bm_wa_events_msg on bm_wa_events (msg_id) where msg_id is not null");
-      await q("create index if not exists bm_wa_events_at on bm_wa_events (created_at)");
-      await q("alter table bm_wa_chats enable row level security");
-      await q("alter table bm_wa_events enable row level security");
-    })().catch((error) => { state.bmWa = undefined; throw error; });
-  }
-  return state.bmWa;
-}
+// ---------- schema: created by lib/schema.ts ----------
+export const ensureWa = () => ready();
 
-export async function waSettings() {
-  await ensureWa();
-  const [row] = await q<{ wa_enabled: boolean; wa_greeting: string }>("select wa_enabled, wa_greeting from bm_settings where id = 1");
+/** The shop's bot switch and greeting. */
+export async function waSettings(shopId: number) {
+  const [row] = await q<{ wa_enabled: boolean; wa_greeting: string }>("select wa_enabled, wa_greeting from bm_shops where id = $1", [shopId]);
   return { enabled: row ? row.wa_enabled !== false : true, greeting: row?.wa_greeting || "" };
 }
 
-async function log(waId: string, direction: "in" | "out" | "skip" | "error", kind: string, detail = "", msgId: string | null = null) {
+async function log(waId: string, direction: "in" | "out" | "skip" | "error", kind: string, detail = "", msgId: string | null = null, shopId: number | null = null) {
   try {
-    const rows = await q("insert into bm_wa_events (wa_id, direction, kind, detail, msg_id) values ($1,$2,$3,$4,$5) on conflict do nothing returning id", [waId, direction, kind, detail.slice(0, 500), msgId]);
+    const rows = await q("insert into bm_wa_events (wa_id, direction, kind, detail, msg_id, shop_id) values ($1,$2,$3,$4,$5,$6) on conflict do nothing returning id", [waId, direction, kind, detail.slice(0, 500), msgId, shopId]);
     return rows.length > 0;
   } catch (error) {
     console.error("wa log failed", error);
@@ -126,44 +111,15 @@ const ctaMsg = (body: string, label: string, url: string) => ({
 });
 
 // ---------- texts ----------
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
-const clean = (name: string) => name.replace(/[*_~`]/g, "").trim().slice(0, 60);
-
 export function greetingText(template: string, name: string, shop: string) {
   let body = (template.trim() || DEFAULT_GREETING).replaceAll("{barberia}", shop);
-  const first = firstName(clean(name));
+  const first = firstName(cleanName(name));
   body = first ? body.replaceAll("{nombre}", first) : body.replace(/,?\s*\*?\{nombre\}\*?/g, "");
   return body.slice(0, 1024);
-}
-
-function clock(time: string) {
-  const [h, m] = time.split(":").map(Number);
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
-}
-const DAY_WORDS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-/** "hoy", "mañana", "el miércoles" (this week) or "el miércoles 23 de diciembre". */
-export function dayPhrase(date: string, today = todayInChile()) {
-  if (date === today) return "hoy";
-  if (date === addDays(today, 1)) return "mañana";
-  if (date > today && date <= addDays(today, 6)) return `el ${DAY_WORDS[new Date(`${date}T12:00:00Z`).getUTCDay()]}`;
-  return `el ${longDate(date)}`;
 }
 const place = (s: { address: string; city: string }) => [s.address, s.city].filter(Boolean).join(", ");
 const mapsLink = (s: { address: string; city: string; shopName: string }) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place(s) || s.shopName)}`;
-
-export function bookingText(b: { name: string; date: string; time: string; service: string; barber: string; address: string }, today?: string) {
-  const lines = [
-    `Listo *${firstName(clean(b.name)) || "👋"}*, tu reserva quedó agendada para ${dayPhrase(b.date, today).replace(/^(el )?(.*)$/, (_m, el, rest) => `${el ?? ""}*${rest} a las ${clock(b.time)}*`)} 👍`,
-    "",
-    `💈 *${b.service}* con *${b.barber}*`,
-  ];
-  if (b.address) lines.push(`📍 ${b.address}`);
-  lines.push("", "¿Nos confirmas que vienes? Toca el botón 👇");
-  return lines.join("\n");
-}
-export const confirmedCaption = (name: string) =>
-  `¡Perfecto, *${firstName(clean(name)) || "👋"}*! Tu reserva quedó confirmada. Te esperamos 💈\nSi necesitas moverla o cancelarla, escríbenos por aquí.`;
 
 // ---------- incoming webhook ----------
 type WaMessage = {
@@ -175,7 +131,6 @@ type WaMessage = {
 type WaValue = { metadata?: { phone_number_id?: string }; contacts?: { wa_id?: string; profile?: { name?: string } }[]; messages?: WaMessage[] };
 
 export async function handleWebhook(payload: unknown) {
-  await ensureWa();
   const entries = (payload as { entry?: { changes?: { field?: string; value?: WaValue }[] }[] })?.entry ?? [];
   let handled = 0;
   for (const entry of entries) for (const change of entry.changes ?? []) {
@@ -187,7 +142,7 @@ export async function handleWebhook(payload: unknown) {
       const waId = String(message.from ?? "").replace(/\D/g, "");
       if (!waId || !message.id) continue;
       const contact = value.contacts?.find((c) => c.wa_id === message.from) ?? value.contacts?.[0];
-      const name = clean(contact?.profile?.name ?? "");
+      const name = cleanName(contact?.profile?.name ?? "");
       // Meta retries deliveries: each message id is handled once.
       const fresh = await log(waId, "in", message.type ?? "", JSON.stringify(message.text?.body ?? message.interactive ?? message.button ?? "").slice(0, 300), message.id);
       if (!fresh) continue;
@@ -200,15 +155,22 @@ export async function handleWebhook(payload: unknown) {
   return handled;
 }
 
-async function onMessage(waId: string, name: string, message: WaMessage) {
-  const { enabled, greeting } = await waSettings();
-  if (!enabled) { await log(waId, "skip", "bot", "bot apagado"); return; }
-  const reply = message.interactive?.button_reply?.id ?? message.interactive?.list_reply?.id ?? message.button?.payload ?? "";
-  const settings = await getSettings();
+/** The shop a chat talks to: the one of the client's last booking, else the demo shop (the platform number's own). */
+async function chatShop(waId: string) {
+  const [chat] = await q<{ shop_id: number | null }>("select c.shop_id from bm_wa_chats c join bm_shops s on s.id = c.shop_id where c.wa_id = $1", [waId]);
+  return Number(chat?.shop_id) || DEMO_SHOP_ID;
+}
 
+async function onMessage(waId: string, name: string, message: WaMessage) {
+  const reply = message.interactive?.button_reply?.id ?? message.interactive?.list_reply?.id ?? message.button?.payload ?? "";
   if (reply.startsWith(BTN.confirm)) return confirmBooking(waId, reply.slice(BTN.confirm.length));
+  const shopId = await chatShop(waId);
+  const { enabled, greeting } = await waSettings(shopId);
+  if (!enabled) { await log(waId, "skip", "bot", "bot apagado", null, shopId); return; }
+  const settings = await getSettings(shopId);
+
   if (reply === BTN.book) {
-    const url = `${siteUrl()}/reservar?tel=${encodeURIComponent(`+${waId}`)}${name ? `&nombre=${encodeURIComponent(name)}` : ""}`;
+    const url = `${siteUrl()}/${settings.slug}/reservar?tel=${encodeURIComponent(`+${waId}`)}${name ? `&nombre=${encodeURIComponent(name)}` : ""}`;
     await send(waId, "book_link", ctaMsg("Elige barbero, servicio, día y hora en 1 minuto 👇\nTu reserva quedará vinculada a este WhatsApp.", "Agendar cita", url));
     return;
   }
@@ -238,7 +200,7 @@ async function notifyOwner(waId: string, name: string, settings: { ownerEmail: s
   if (!mailReady() || !settings.ownerEmail) { await log(waId, "skip", "owner_mail", "correo no configurado"); return; }
   try {
     await sendMail(settings.ownerEmail, `WhatsApp: ${name || `+${waId}`} necesita ayuda`,
-      `${name || "Un cliente"} (+${waId}) tocó "Necesito ayuda" en el WhatsApp de ${settings.shopName}.\n\nEl bot queda en pausa ${HELP_PAUSE_HOURS} horas en ese chat.\nEscríbele: https://wa.me/${waId}\n`);
+      `${name || "Un cliente"} (+${waId}) tocó "Necesito ayuda" en el WhatsApp de ${settings.shopName}.\n\nEl bot queda en pausa ${HELP_PAUSE_HOURS} horas en ese chat.\nEscríbele: https://wa.me/${waId}\n`, settings.shopName);
     await log(waId, "out", "owner_mail");
   } catch (error) {
     await log(waId, "error", "owner_mail", error instanceof Error ? error.message : String(error));
@@ -247,7 +209,7 @@ async function notifyOwner(waId: string, name: string, settings: { ownerEmail: s
 
 async function confirmBooking(waId: string, code: string) {
   if (!/^[0-9a-f]{20}$/.test(code)) return;
-  const [row] = await q<{ client_name: string; client_phone: string; status: string }>("select client_name, client_phone, status from bm_bookings where code = $1", [code]);
+  const [row] = await q<{ client_name: string; client_phone: string; status: string }>("select client_name, client_phone, status from bm_bookings b join bm_shops s on s.id = b.shop_id where b.code = $1 and (s.exempt or s.plan_status <> 'suspended')", [code]);
   // The button only works from the WhatsApp the booking belongs to.
   if (!row || row.client_phone.replace(/\D/g, "") !== waId) { await log(waId, "skip", "confirm", "reserva no encontrada para este número"); return; }
   if (row.status === "cancelada") {
@@ -259,34 +221,68 @@ async function confirmBooking(waId: string, code: string) {
 }
 
 // ---------- outgoing after a booking ----------
+type BookingRow = { shop_id: number; client_name: string; client_phone: string; barber_name: string; service_name: string; day: string; start_min: number; code: string; status: string };
+async function bookingRow(bookingId: number, shopId?: number) {
+  const params: unknown[] = [bookingId];
+  if (shopId !== undefined) params.push(shopId);
+  const [b] = await q<BookingRow>(
+    `select shop_id, client_name, client_phone, barber_name, service_name, to_char(day,'YYYY-MM-DD') as day, start_min, code, status from bm_bookings where id = $1 ${shopId !== undefined ? "and shop_id = $2" : ""}`, params);
+  return b ?? null;
+}
+const textInput = (b: BookingRow, s: { address: string; city: string }) => ({ name: String(b.client_name), date: String(b.day), time: toTime(Number(b.start_min)), service: String(b.service_name), barber: String(b.barber_name), address: s.address || s.city });
+
 /** Called after a booking is saved. Does nothing unless the bot is on, configured, and the client wrote in the last 24 h. */
 export async function notifyBookingCreated(bookingId: number) {
   try {
     if (!waReady()) return;
-    await ensureWa();
-    const [b] = await q<Record<string, unknown>>(
-      "select client_name, client_phone, barber_name, service_name, to_char(day,'YYYY-MM-DD') as day, start_min, code from bm_bookings where id = $1", [bookingId]);
+    const b = await bookingRow(bookingId);
     if (!b) return;
     const waId = String(b.client_phone).replace(/\D/g, "");
     const [chat] = await q("select 1 from bm_wa_chats where wa_id = $1", [waId]);
     if (!chat) return; // this client never wrote to the bot
-    const { enabled } = await waSettings();
-    if (!enabled) { await log(waId, "skip", "booking", "bot apagado"); return; }
-    const settings = await getSettings();
-    const body = bookingText({ name: String(b.client_name), date: String(b.day), time: toTime(Number(b.start_min)), service: String(b.service_name), barber: String(b.barber_name), address: settings.address || settings.city });
-    await send(waId, "booking", buttonsMsg(body, [{ id: `${BTN.confirm}${b.code}`, title: "✅ Confirmado" }]));
+    // From now on this chat talks about this client's shop.
+    await q("update bm_wa_chats set shop_id = $1, updated_at = now() where wa_id = $2", [b.shop_id, waId]);
+    const { enabled } = await waSettings(b.shop_id);
+    if (!enabled) { await log(waId, "skip", "booking", "bot apagado", null, b.shop_id); return; }
+    const settings = await getSettings(b.shop_id);
+    await send(waId, "booking", buttonsMsg(bookingText(textInput(b, settings)), [{ id: `${BTN.confirm}${b.code}`, title: "✅ Confirmado" }]));
   } catch (error) {
     console.error("wa booking notify failed", error);
   }
 }
 
+export type ConfirmDelivery = { sent: boolean; reason: string; message: string };
+
+/**
+ * The barber confirmed a booking: the client gets the "Listo… ✅ Confirmado" message and the card image
+ * through the bot, when the bot can reach them (configured, switched on for the shop, and the client wrote
+ * in the last 24 h: outside that window WhatsApp only allows approved templates). Otherwise sent = false and
+ * the app falls back to its share/wa.me flow with the same text and card.
+ */
+export async function sendBarberConfirmation(shopId: number, bookingId: number): Promise<ConfirmDelivery> {
+  const b = await bookingRow(bookingId, shopId);
+  if (!b) return { sent: false, reason: "not_found", message: "" };
+  const settings = await getSettings(shopId);
+  const message = barberConfirmText(textInput(b, settings));
+  const waId = String(b.client_phone).replace(/\D/g, "");
+  if (!waReady()) return { sent: false, reason: "not_configured", message };
+  const { enabled } = await waSettings(shopId);
+  if (!enabled) return { sent: false, reason: "bot_off", message };
+  const [chat] = await q<{ open: boolean }>("select last_inbound_at > now() - interval '24 hours' as open from bm_wa_chats where wa_id = $1", [waId]);
+  if (!chat?.open) { await log(waId, "skip", "barber_confirm", "fuera de la ventana de 24 h: confirmación por la app", null, shopId); return { sent: false, reason: "window_closed", message }; }
+  await q("update bm_wa_chats set shop_id = $1, updated_at = now() where wa_id = $2", [shopId, waId]);
+  const first = await send(waId, "barber_confirm", textMsg(message));
+  if (!first) return { sent: false, reason: "send_failed", message };
+  await send(waId, "card", { type: "image", image: { link: `${siteUrl()}/api/card/${b.code}.png`, caption: confirmedCaption(b.client_name) } });
+  return { sent: true, reason: "whatsapp", message };
+}
+
 /** For the owner panel. */
-export async function waStatus() {
-  await ensureWa();
+export async function waStatus(shopId: number) {
   const config = waConfig();
-  const { enabled, greeting } = await waSettings();
+  const { enabled, greeting } = await waSettings(shopId);
   const [counts] = await q<{ chats: number; open: number; last: Date | null }>(
-    "select (select count(*)::int from bm_wa_chats) chats, (select count(*)::int from bm_wa_chats where last_inbound_at > now() - interval '24 hours') open, (select max(created_at) from bm_wa_events where direction = 'in') last");
+    "select (select count(*)::int from bm_wa_chats where shop_id = $1) chats, (select count(*)::int from bm_wa_chats where shop_id = $1 and last_inbound_at > now() - interval '24 hours') open, (select max(last_inbound_at) from bm_wa_chats where shop_id = $1) last", [shopId]);
   const token = verifyTokenValue();
   return {
     configured: config.token && config.phoneNumberId && config.appSecret && config.verifyToken,

@@ -1,111 +1,119 @@
 import Link from "next/link";
-import { ArrowRight, AtSign, Clock, MapPin } from "lucide-react";
-import "./mafia.css";
-import "./landing.css";
-import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "@/components/whatsapp";
-import { getBarbers } from "@/lib/data";
-import { loadPublic } from "@/lib/site";
+import { ArrowRight, BellRing, CalendarCheck, Check, LayoutDashboard, Link2, Smartphone, Wallet } from "lucide-react";
+import "./saas.css";
+import { WhatsAppIcon } from "@/components/whatsapp";
+import { q } from "@/lib/db";
+import { PLATFORM } from "@/lib/platform";
+import { PLANS, TRIAL_DAYS, formatCLP } from "@/lib/plans";
+import { DEMO_SHOP_ID, DEMO_SLUG } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
 
-const DAY_WORDS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-const price = (v: number) => `$${Math.round(v).toLocaleString("es-CL")}`;
-const dur = (m: number) => { const h = Math.floor(m / 60); const r = m % 60; return h ? `${h} h${r ? ` ${r} min` : ""}` : `${r} min`; };
-const upper = (t: string) => t.toLocaleUpperCase("es-CL");
-
-/** "Lunes a sábado · 10:00 a 20:00", from the barbers' weekly hours. */
-async function hoursLine() {
-  const barbers = await getBarbers(true);
-  const order = [1, 2, 3, 4, 5, 6, 0];
-  const open = order.filter((d) => barbers.some((b) => b.schedule[d]?.open));
-  if (!open.length) return "";
-  const starts = barbers.flatMap((b) => b.schedule.filter((d) => d.open).map((d) => d.start)).sort();
-  const ends = barbers.flatMap((b) => b.schedule.filter((d) => d.open).map((d) => d.end)).sort();
-  const contiguous = open.every((d, i) => i === 0 || order.indexOf(d) === order.indexOf(open[i - 1]) + 1);
-  const days = open.length === 7 ? "Todos los días" : contiguous && open.length > 2 ? `${DAY_WORDS[open[0]]} a ${DAY_WORDS[open[open.length - 1]]}` : open.map((d) => DAY_WORDS[d]).join(", ");
-  return `${days.charAt(0).toUpperCase()}${days.slice(1)} · ${starts[0]} a ${ends[ends.length - 1]}`;
+/** Up to three photos of the demo shop's barbers, for the hero. */
+async function demoFaces() {
+  try {
+    const rows = await q<{ photo_id: number }>("select photo_id from bm_barbers where shop_id = $1 and active and not deleted and photo_id is not null order by sort, id limit 3", [DEMO_SHOP_ID]);
+    return rows.map((r) => `/api/img/${r.photo_id}`);
+  } catch {
+    return [];
+  }
 }
 
-export default async function Home() {
-  const { settings, barbers, services } = await loadPublic();
-  const hours = await hoursLine();
-  const words = settings.shopName.trim().split(/\s+/);
-  const last = words.length > 1 ? words.pop()! : "";
-  const help = whatsappLink(settings.whatsapp, `Hola ${settings.shopName}, quiero agendar una hora.`);
+const FEATURES = [
+  { icon: CalendarCheck, title: "Reservas 24/7 en 4 pasos", text: "Tus clientes eligen barbero, servicio, día y hora desde el celular. Sin choques de horario: el sistema no permite dos citas a la vez." },
+  { icon: Smartphone, title: "App para cada barbero", text: "Cada barbero entra a su app Android: ve su agenda, confirma citas, cambia su foto, su horario, sus días libres y sus descansos." },
+  { icon: WhatsAppIcon, title: "Confirmación por WhatsApp", text: "Cuando el barbero confirma, el cliente recibe «Listo… ✅ Confirmado» con la tarjeta de su cita, igual que en el bot." },
+  { icon: LayoutDashboard, title: "Panel del dueño", text: "Barberos, servicios con foto, precios, horarios, cierres y todas las reservas de tu local en un solo lugar." },
+  { icon: Link2, title: "Tu propia página", text: "Una página con tu nombre (tu-barberia) lista para compartir en Instagram, WhatsApp y Google." },
+  { icon: BellRing, title: "Avisos de reservas nuevas", text: "El barbero recibe un aviso en su teléfono cada vez que alguien reserva con él." },
+];
+
+export default async function Landing() {
+  const faces = await demoFaces();
   return (
-    <main className="mf lp">
-      <header className="mf-header">
-        <Link href="/" className="mf-brand"><span>{settings.shopName}</span></Link>
-        <nav><Link href="/reservar" className="lp-top-cta">Reservar</Link></nav>
+    <main className="sx">
+      <header className="sx-header">
+        <Link href="/" className="sx-brand">{PLATFORM.name.toUpperCase()}</Link>
+        <nav>
+          <Link href="/admin" className="sx-link">Ingresar</Link>
+          <Link href="/registro" className="sx-pill">Prueba gratis</Link>
+        </nav>
       </header>
 
-      <section className="lp-hero">
-        <div className="mf-glow" aria-hidden="true" />
-        <div className="lp-hero-team" aria-hidden="true">
-          {barbers.slice(0, 3).map((b, i) => b.photo && (
+      <section className="sx-hero">
+        <div className="sx-glow" aria-hidden="true" />
+        <div className="sx-hero-text">
+          <p className="sx-kicker">AGENDA ONLINE PARA BARBERÍAS</p>
+          <h1 className="sx-title"><span>TU BARBERÍA,</span><em>SIEMPRE AGENDADA</em></h1>
+          <p className="sx-lead">Reservas en línea, una app para cada barbero y confirmaciones por WhatsApp con la tarjeta de la cita. Todo con el estilo de tu local.</p>
+          <div className="sx-actions">
+            <Link href="/registro" className="sx-cta"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
+            <Link href={`/${DEMO_SLUG}`} className="sx-ghost">Ver barbería de ejemplo</Link>
+          </div>
+          <p className="sx-small">Sin tarjeta para probar · Cancelas cuando quieras</p>
+        </div>
+        <div className="sx-hero-faces" aria-hidden="true">
+          {faces.map((src, i) => (
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={b.id} src={b.photo} alt="" className={`lp-hero-face f${i}`} />
+            <img key={src} src={src} alt="" className={`sx-face f${i}`} />
           ))}
         </div>
-        <div className="lp-hero-text">
-          <p className="lp-kicker">BARBERÍA · {upper(settings.city)}</p>
-          <h1 className="lp-title"><span>{upper(words.join(" "))}</span>{last && <em>{upper(last)}</em>}</h1>
-          {settings.tagline && <p className="lp-tagline">{settings.tagline}</p>}
-        </div>
-        <div className="lp-hero-actions">
-          <Link href="/reservar" className="mf-cta lp-big"><span>Agendar cita</span><ArrowRight size={28} strokeWidth={2.2} aria-hidden="true" /></Link>
-          {help && <a className="mf-help" href={help} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /> <i aria-hidden="true" /> Ayuda por WhatsApp</a>}
+      </section>
+
+      <section className="sx-section">
+        <h2 className="sx-h2">TODO LO QUE TU LOCAL NECESITA</h2>
+        <div className="sx-grid">
+          {FEATURES.map(({ icon: Icon, title, text }) => (
+            <article key={title} className="sx-card">
+              <span className="sx-icon"><Icon size={22} /></span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </article>
+          ))}
         </div>
       </section>
 
-      {barbers.length > 0 && (
-        <section className="lp-section">
-          <h2 className="mf-display lp-h2">NUESTRO EQUIPO</h2>
-          <div className="lp-team">
-            {barbers.map((b) => (
-              <Link key={b.id} href={`/reservar?barbero=${b.id}`} className="lp-barber">
-                <div className="lp-barber-photo">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {b.photo ? <img src={b.photo} alt={`Barbero ${b.name}`} /> : <span>{upper(b.name).slice(0, 1)}</span>}
-                </div>
-                <strong>{upper(b.name.split(" ")[0])}</strong>
-                <small>{b.specialty || "Barbero"}</small>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {services.length > 0 && (
-        <section className="lp-section">
-          <h2 className="mf-display lp-h2">SERVICIOS</h2>
-          <div className="mf-services">
-            {services.map((s) => (
-              <Link key={s.id} href={`/reservar?servicio=${s.id}`} className="mf-service lp-service">
-                <span className="mf-service-text"><strong>{upper(s.name)}</strong>{s.description && <small>{s.description}</small>}</span>
-                <span className="mf-service-price"><strong>{price(s.price)}</strong><small>{dur(s.duration)}</small></span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="lp-section lp-visit">
-        <h2 className="mf-display lp-h2">VISÍTANOS</h2>
-        <ul>
-          {(settings.address || settings.city) && <li><MapPin size={18} /> <span>{[settings.address, settings.city].filter(Boolean).join(", ")}</span></li>}
-          {hours && <li><Clock size={18} /> <span>{hours}</span></li>}
-          {help && <li><WhatsAppIcon size={18} /> <a href={help} target="_blank" rel="noopener noreferrer">{settings.whatsapp}</a></li>}
-          {settings.instagram && <li><AtSign size={18} /> <a href={`https://instagram.com/${settings.instagram}`} target="_blank" rel="noopener noreferrer">@{settings.instagram}</a></li>}
-        </ul>
-        <Link href="/reservar" className="mf-cta"><span>Agendar cita</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
+      <section className="sx-section">
+        <h2 className="sx-h2">LISTA EN 5 MINUTOS</h2>
+        <ol className="sx-steps">
+          <li><b>1</b><div><strong>Crea tu cuenta</strong><span>Nombre de la barbería, tu correo y una contraseña.</span></div></li>
+          <li><b>2</b><div><strong>Agrega barberos y servicios</strong><span>Fotos, precios, duración y el horario de cada barbero.</span></div></li>
+          <li><b>3</b><div><strong>Comparte tu enlace</strong><span>Tus clientes reservan solos y tu equipo confirma desde su app.</span></div></li>
+        </ol>
       </section>
 
-      <footer className="lp-footer">
-        <span>© {new Date().getFullYear()} {settings.shopName}</span>
-        <span><Link href="/barbero">Barberos</Link> · <Link href="/admin">Administración</Link></span>
+      <section className="sx-section" id="planes">
+        <h2 className="sx-h2">PLANES</h2>
+        <p className="sx-sub">Todos los planes incluyen todo. {`Empiezas con ${TRIAL_DAYS} días gratis y pagas`} con tarjeta por Mercado Pago.</p>
+        <div className="sx-plans">
+          {PLANS.map((plan) => (
+            <article key={plan.id} className={`sx-plan ${plan.id === "semestral" ? "best" : ""}`}>
+              {plan.id === "semestral" && <em className="sx-badge">Más elegido</em>}
+              <h3>{plan.label}</h3>
+              <p className="sx-price">{formatCLP(plan.price)}</p>
+              <p className="sx-every">{plan.every}{plan.months > 1 ? ` · ${formatCLP(Math.round(plan.price / plan.months))} al mes` : ""}</p>
+              <ul>
+                <li><Check size={16} /> Barberos y reservas ilimitadas</li>
+                <li><Check size={16} /> App Android para barberos</li>
+                <li><Check size={16} /> Confirmación por WhatsApp</li>
+              </ul>
+              <Link href="/registro" className="sx-cta small"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span></Link>
+            </article>
+          ))}
+        </div>
+        <p className="sx-small center"><Wallet size={14} /> Precios en pesos chilenos. La suscripción se renueva sola; la cancelas desde tu panel.</p>
+      </section>
+
+      <section className="sx-section sx-final">
+        <h2 className="sx-h2">¿PARTIMOS?</h2>
+        <p className="sx-sub">{`Crea tu barbería ahora y prueba todo gratis por ${TRIAL_DAYS} días.`}</p>
+        <Link href="/registro" className="sx-cta"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
+      </section>
+
+      <footer className="sx-footer">
+        <span>© {new Date().getFullYear()} {PLATFORM.name}</span>
+        <span><Link href="/admin">Dueños</Link> · <Link href="/barbero">Barberos</Link> · <Link href="/privacidad">Privacidad</Link> · <a href={`mailto:${PLATFORM.contactEmail}`}>Contacto</a></span>
       </footer>
-      <FloatingWhatsApp phone={settings.whatsapp} message={`Hola ${settings.shopName}, tengo una consulta.`} />
     </main>
   );
 }

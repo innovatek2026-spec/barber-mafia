@@ -1,52 +1,97 @@
 import { clearSession, readSession, setSession } from "@/lib/auth";
-import { getSettings } from "@/lib/data";
-import { q } from "@/lib/db";
+import { startTrial } from "@/lib/billing";
+import { q, tx } from "@/lib/db";
 import { fail, ok, text } from "@/lib/http";
-import { checkOwnerCode, loginMode, sendOwnerCode } from "@/lib/owner";
+import { mailReady } from "@/lib/mail";
+import { checkOwnerCode, isEmail, maskEmail, sendOwnerCode } from "@/lib/owner";
 import { checkPassword, hashPassword } from "@/lib/passwords";
+import { superEmail } from "@/lib/platform";
+import { freeSlug, getShop, getShopByOwnerEmail } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
 
+const DEFAULT_SERVICES = [
+  { name: "Corte", description: "Corte a tijera o máquina, con terminación", price: 10000, duration: 30 },
+  { name: "Corte + barba", description: "Corte y perfilado de barba", price: 14000, duration: 45 },
+  { name: "Barba", description: "Perfilado y toalla caliente", price: 6000, duration: 20 },
+];
+
 export async function GET() {
-  const mode = await loginMode();
-  return ok({ loggedIn: Boolean(await readSession("owner")), mode: mode.mode, hasPassword: mode.hasPassword, emailHint: mode.emailHint });
+  const session = await readSession("owner");
+  const shop = session ? await getShop(session.id) : null;
+  return ok({ loggedIn: Boolean(shop), shop: shop ? { name: shop.shopName, slug: shop.slug } : null, superAdmin: Boolean(shop && session?.sa), mailReady: mailReady() });
 }
+
+const wait = () => new Promise((resolve) => setTimeout(resolve, 400));
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
-  const mode = await loginMode();
+  const email = text(body.email, 160).toLowerCase();
   switch (body.action) {
+    case "lookup": {
+      if (!isEmail(email)) return fail("Revisa tu correo.");
+      const shop = await getShopByOwnerEmail(email);
+      if (!shop) return fail("No hay una barbería con ese correo. ¿Quieres crear una?", 404);
+      return ok({ hasPassword: shop.hasPassword, canCode: mailReady(), emailHint: maskEmail(email) });
+    }
     case "send-code": {
-      if (mode.mode !== "code") return fail("El ingreso por código no está disponible.");
+      const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
+      if (!shop) return fail("No hay una barbería con ese correo.", 404);
+      if (!mailReady()) return fail("El ingreso por código no está disponible. Entra con tu contraseña.");
       try {
-        await sendOwnerCode(mode.email, (await getSettings()).shopName);
+        await sendOwnerCode(email, shop.shopName);
       } catch (error) {
         return fail(error instanceof Error ? error.message : "No pudimos enviar el código.", 500);
       }
-      return ok({ sent: true, emailHint: mode.emailHint });
+      return ok({ sent: true, emailHint: maskEmail(email) });
     }
     case "verify": {
+      const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
       const code = text(body.code, 10).replace(/\D/g, "");
-      if (code.length !== 6 || !(await checkOwnerCode(mode.email, code))) return fail("Código incorrecto o vencido.", 401);
-      await setSession("owner", 1);
+      if (!shop || code.length !== 6 || !(await checkOwnerCode(email, code))) return fail("Código incorrecto o vencido.", 401);
+      // The emailed code proves the inbox: the platform's super-admin email gets /super.
+      await setSession({ role: "owner", id: shop.id, sa: email === superEmail() });
       return ok();
     }
     case "password": {
-      const [row] = await q<{ owner_password: string | null }>("select owner_password from bm_settings where id = 1");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      if (!checkPassword(text(body.password, 200), row?.owner_password)) return fail("Contraseña incorrecta.", 401);
-      await setSession("owner", 1);
+      const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
+      await wait();
+      if (!shop) return fail("Correo o contraseña incorrectos.", 401);
+      const [row] = await q<{ owner_password: string | null }>("select owner_password from bm_shops where id = $1", [shop.id]);
+      if (!checkPassword(text(body.password, 200), row?.owner_password)) return fail("Correo o contraseña incorrectos.", 401);
+      // Super-admin by password only for the platform's own (exempt) shop; any other shop needs the emailed code.
+      await setSession({ role: "owner", id: shop.id, sa: email === superEmail() && shop.exempt });
       return ok();
     }
-    case "setup": {
-      // Only while there is no way to email a code and no password yet: the first visitor sets it.
-      if (mode.mode !== "setup") return fail("La contraseña ya fue creada.", 409);
+    case "signup": {
+      const shopName = text(body.shopName, 60);
       const password = text(body.password, 200);
-      if (password.length < 8) return fail("Usa al menos 8 caracteres.");
-      const updated = await q("update bm_settings set owner_password = $1, updated_at = now() where id = 1 and owner_password is null returning id", [hashPassword(password)]);
-      if (!updated.length) return fail("La contraseña ya fue creada.", 409);
-      await setSession("owner", 1);
-      return ok();
+      if (shopName.length < 3) return fail("Escribe el nombre de tu barbería.");
+      if (!isEmail(email)) return fail("Revisa tu correo.");
+      if (password.length < 8) return fail("La contraseña debe tener al menos 8 caracteres.");
+      if (body.accept !== true) return fail("Acepta los términos para continuar.");
+      if (email === superEmail()) return fail("Ese correo ya tiene una barbería. Ingresa con él.", 409);
+      if (await getShopByOwnerEmail(email)) return fail("Ese correo ya tiene una barbería. Ingresa con él.", 409);
+      const slug = await freeSlug(shopName);
+      try {
+        const shopId = await tx(async (client) => {
+          const { rows } = await client.query(
+            "insert into bm_shops (slug, shop_name, city, owner_email, owner_password, plan_status, tagline) values ($1,$2,$3,$4,$5,'trial',$6) returning id",
+            [slug, shopName, text(body.city, 60), email, hashPassword(password), "Agenda tu hora en línea"],
+          );
+          const id = Number(rows[0].id);
+          await startTrial(client, id);
+          for (const [i, s] of DEFAULT_SERVICES.entries()) {
+            await client.query("insert into bm_services (shop_id, name, description, price, duration, sort) values ($1,$2,$3,$4,$5,$6)", [id, s.name, s.description, s.price, s.duration, i]);
+          }
+          return id;
+        });
+        await setSession({ role: "owner", id: shopId, sa: false });
+        return ok({ slug });
+      } catch (error) {
+        if ((error as { code?: string }).code === "23505") return fail("Ese correo ya tiene una barbería. Ingresa con él.", 409);
+        throw error;
+      }
     }
     case "logout":
       await clearSession("owner");

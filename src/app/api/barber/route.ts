@@ -1,53 +1,79 @@
-import { readSession } from "@/lib/auth";
-import { cleanSchedule, getBarber, getBlocks, getBookings } from "@/lib/data";
+import { confirmBooking } from "@/lib/confirm";
+import { cleanSchedule, getBlocks, getBookings } from "@/lib/data";
 import { q } from "@/lib/db";
+import { barberContext } from "@/lib/guard";
 import { fail, ok, text } from "@/lib/http";
-import { addBlock, idOf, setBookingStatus } from "@/lib/manage";
+import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
+import { fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
+import { isSuspended } from "@/lib/shop";
 import { addDays, todayInChile } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
-async function me() {
-  const session = await readSession("barber");
-  if (!session) return null;
-  const barber = await getBarber(session.id);
-  return barber && barber.active && barber.hasLogin ? barber : null;
-}
-
 export async function GET() {
-  const barber = await me();
-  if (!barber) return fail("Inicia sesión.", 401);
+  const ctx = await barberContext();
+  if (!ctx) return fail("Inicia sesión.", 401);
+  const { shop, barber } = ctx;
   const today = todayInChile();
-  const [blocks, bookings, [shop]] = await Promise.all([getBlocks(today, addDays(today, 400), barber.id), getBookings(today, addDays(today, 120), barber.id), q<{ shop_name: string }>("select shop_name from bm_settings where id=1")]);
-  const { email, ...rest } = barber;
-  return ok({ today, shopName: shop?.shop_name ?? "", barber: { ...rest, email }, blocks, bookings });
+  const [blocks, bookings, [latest]] = await Promise.all([
+    getBlocks(shop.id, today, addDays(today, 400), barber.id),
+    getBookings(shop.id, today, addDays(today, 120), barber.id),
+    q<{ id: number }>("select coalesce(max(id), 0)::int id from bm_bookings where shop_id = $1 and barber_id = $2", [shop.id, barber.id]),
+  ]);
+  return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: shop.address || shop.city, barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady() });
 }
 
 export async function POST(request: Request) {
-  const barber = await me();
-  if (!barber) return fail("Inicia sesión.", 401);
+  const ctx = await barberContext();
+  if (!ctx) return fail("Inicia sesión.", 401);
+  const { shop, barber } = ctx;
   const body = await request.json().catch(() => null);
   if (!body) return fail("Solicitud no válida.");
+  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword"];
+  if (isSuspended(shop) && !free.includes(String(body.action))) return fail("La barbería tiene el plan suspendido. Avísale al dueño.", 403);
   let error: string | null = null;
   switch (body.action) {
+    case "saveProfile": {
+      const name = text(body.name, 60);
+      if (name.length < 2) { error = "Escribe tu nombre."; break; }
+      const photoId = body.photoId === null ? null : (await ownImage(shop.id, body.photoId)) ?? barber.photoId;
+      await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4 where id=$5 and shop_id=$6", [name, text(body.specialty, 60), text(body.bio, 280), photoId, barber.id, shop.id]);
+      break;
+    }
     case "saveSchedule":
-      await q("update bm_barbers set schedule=$1 where id=$2", [JSON.stringify(cleanSchedule(body.schedule)), barber.id]);
+      await q("update bm_barbers set schedule=$1 where id=$2 and shop_id=$3", [JSON.stringify(cleanSchedule(body.schedule)), barber.id, shop.id]);
       break;
     case "addBlock":
-      error = await addBlock(body, barber.id);
+      error = await addBlock(shop.id, body, barber.id);
       break;
     case "deleteBlock":
-      await q("delete from bm_blocks where id=$1 and barber_id=$2", [idOf(body.id), barber.id]);
+      await q("delete from bm_blocks where id=$1 and barber_id=$2 and shop_id=$3", [idOf(body.id), barber.id, shop.id]);
       break;
     case "setBookingStatus":
-      error = await setBookingStatus(idOf(body.id), body.status, barber.id);
+      error = await setBookingStatus(shop.id, idOf(body.id), body.status, barber.id);
       break;
+    case "confirmBooking": {
+      const result = await confirmBooking(shop.id, idOf(body.id), barber.id);
+      if (typeof result === "string") return fail(result);
+      return ok({ ok: true, ...result });
+    }
     case "setPassword": {
       const password = text(body.password, 200);
       if (password.length < 6) error = "Usa al menos 6 caracteres.";
-      else await q("update bm_barbers set password_hash=$1 where id=$2", [hashPassword(password), barber.id]);
+      else await q("update bm_barbers set password_hash=$1 where id=$2 and shop_id=$3", [hashPassword(password), barber.id, shop.id]);
       break;
+    }
+    case "registerDevice": {
+      const saved = await registerDevice(shop.id, barber.id, text(body.token, 600), text(body.platform, 20));
+      return ok({ ok: saved, push: saved && fcmReady() });
+    }
+    case "unregisterDevice":
+      await unregisterDevice(shop.id, barber.id, text(body.token, 600));
+      break;
+    case "testPush": {
+      const result = await sendBarberPush(shop.id, barber.id, { title: "Prueba de aviso", body: `Hola ${barber.name.split(" ")[0]}: así te avisaremos de cada reserva nueva.` });
+      return ok({ ok: result.sent > 0, ...result });
     }
     default:
       error = "Acción no válida.";

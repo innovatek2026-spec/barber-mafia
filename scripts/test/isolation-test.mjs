@@ -1,0 +1,286 @@
+// Multi-tenant isolation + smoke test, over HTTP, against a running app (local `next start` or a preview).
+// It signs up two test shops (A and B), gives each a barber with a login, a booking and a block, then checks
+// that A (owner and barber) can neither read nor change anything of B, and the reverse; that the public API
+// refuses mixing one shop's barbers/services with another's; the booking → barber confirm flow; and finally
+// deletes both test shops.
+//
+//   BASE=http://127.0.0.1:3100 node scripts/test/isolation-test.mjs
+// Optional:
+//   SUPER_EMAIL / SUPER_PASSWORD  owner login of the exempt demo shop → also tests /super and suspension
+//   DATABASE_URL                  (local only) direct DB access → also tests the WhatsApp send of the confirm
+//   WA_SENT                       (local only) path of the mock Graph API log (scripts/whatsapp-test/mock_graph.py)
+import { readFileSync, existsSync } from "node:fs";
+
+const BASE = (process.env.BASE || "http://127.0.0.1:3100").replace(/\/$/, "");
+const RUN = Date.now().toString(36);
+let passed = 0;
+const failures = [];
+function check(name, condition, info = "") {
+  if (condition) { passed++; console.log(`  ✓ ${name}`); }
+  else { failures.push(name); console.log(`  ✗ ${name}${info ? ` — ${typeof info === "string" ? info : JSON.stringify(info).slice(0, 300)}` : ""}`); }
+}
+
+class Client {
+  constructor(name) { this.name = name; this.cookies = {}; this.bearer = ""; }
+  cookieHeader() { return Object.entries(this.cookies).map(([k, v]) => `${k}=${v}`).join("; "); }
+  async req(method, path, body, extra = {}) {
+    const headers = { ...(body !== undefined && !(body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(this.cookieHeader() ? { Cookie: this.cookieHeader() } : {}), ...(this.bearer ? { Authorization: `Bearer ${this.bearer}` } : {}), ...extra };
+    const res = await fetch(BASE + path, { method, headers, body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body), redirect: "manual" });
+    for (const raw of res.headers.getSetCookie?.() ?? []) {
+      const [pair] = raw.split(";");
+      const [k, ...v] = pair.split("=");
+      const value = v.join("=");
+      if (!value || /max-age=0|expires=thu, 01 jan 1970/i.test(raw)) delete this.cookies[k.trim()]; else this.cookies[k.trim()] = value;
+    }
+    const type = res.headers.get("content-type") || "";
+    const data = type.includes("json") ? await res.json().catch(() => null) : await res.text();
+    return { status: res.status, data, headers: res.headers };
+  }
+  get(path) { return this.req("GET", path); }
+  post(path, body) { return this.req("POST", path, body); }
+}
+
+const day = (open) => ({ open, start: "10:00", end: "20:00", breaks: [] });
+const allWeek = [day(true), day(true), day(true), day(true), day(true), day(true), day(true)];
+function chileDate(offset) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((p) => [p.type, p.value]));
+  const d = new Date(`${parts.year}-${parts.month}-${parts.day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offset);
+  return d.toISOString().slice(0, 10);
+}
+// A tiny valid PNG (1x1) for upload tests.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+async function setupShop(tag) {
+  const owner = new Client(`owner${tag}`);
+  const email = `test-${RUN}-${tag.toLowerCase()}@example.com`;
+  const signup = await owner.post("/api/admin/auth", { action: "signup", shopName: `Test ${tag} ${RUN}`, city: "Prueba", email, password: "clave-segura-123", accept: true });
+  check(`${tag}: sign-up creates the shop`, signup.status === 200 && signup.data?.slug, signup.data);
+  const slug = signup.data?.slug;
+  let admin = await owner.get("/api/admin");
+  check(`${tag}: owner panel loads its own shop`, admin.status === 200 && admin.data.settings.slug === slug, admin.data);
+  check(`${tag}: new shop is on a 3-day trial`, admin.data?.billing?.status === "trial" && admin.data.billing.trialDaysLeft >= 2 && admin.data.billing.trialDaysLeft <= 3, admin.data?.billing);
+  check(`${tag}: new shop starts with its own default services`, admin.data?.services?.length === 3, admin.data?.services?.length);
+  // photo
+  const form = new FormData();
+  form.append("file", new Blob([PNG], { type: "image/png" }), "foto.png");
+  const up = await owner.req("POST", "/api/admin/upload", form);
+  check(`${tag}: owner uploads a photo`, up.status === 200 && up.data?.id, up.data);
+  const barberEmail = `barber-${RUN}-${tag.toLowerCase()}@example.com`;
+  const saveBarber = await owner.post("/api/admin", { action: "saveBarber", name: `Barbero ${tag}`, specialty: "Fades", bio: "Bio", photoId: up.data?.id, schedule: allWeek, email: barberEmail, password: "barbero-123", active: true });
+  check(`${tag}: owner adds a barber with login`, saveBarber.status === 200, saveBarber.data);
+  admin = await owner.get("/api/admin");
+  const barber = admin.data.barbers[0];
+  const service = admin.data.services[0];
+  check(`${tag}: barber saved with own photo`, barber && barber.photoId === up.data?.id, barber);
+  const block = await owner.post("/api/admin", { action: "addBlock", barberId: barber.id, startDate: chileDate(20), endDate: chileDate(20), reason: `vacaciones ${tag}` });
+  check(`${tag}: owner adds a block`, block.status === 200, block.data);
+  // public booking
+  const date = chileDate(2);
+  const avail = await owner.get(`/api/availability?shop=${slug}&barber=${barber.id}&service=${service.id}&date=${date}`);
+  const slot = avail.data?.slots?.find((s) => s.available);
+  check(`${tag}: availability for own barber/service`, avail.status === 200 && slot, avail.data);
+  const booking = await new Client("client").post("/api/bookings", { shop: slug, barberId: barber.id, serviceId: service.id, date, time: slot?.time, name: `Cliente ${tag}`, phone: tag === "A" ? "+56922222222" : "+56933333333" });
+  check(`${tag}: client books on the shop's page`, booking.status === 200 && booking.data?.code, booking.data);
+  admin = await owner.get("/api/admin");
+  const myBooking = admin.data.bookings.find((b) => b.id === booking.data?.id);
+  check(`${tag}: owner sees the booking, pending barber confirmation`, myBooking && !myBooking.barberConfirmed, myBooking);
+  const blocks = admin.data.blocks.filter((b) => b.barberId === barber.id);
+  // barber login
+  const barberClient = new Client(`barber${tag}`);
+  const login = await barberClient.post("/api/barber/auth", { email: barberEmail, password: "barbero-123", app: true });
+  check(`${tag}: barber logs in (app mode returns a token)`, login.status === 200 && typeof login.data?.token === "string", login.data);
+  const appClient = new Client(`app${tag}`);
+  appClient.bearer = login.data?.token || "";
+  return { tag, owner, slug, email, barber, service, booking: booking.data, block: blocks[0], barberClient, appClient, photoId: up.data?.id, date };
+}
+
+async function main() {
+  console.log(`Testing ${BASE} (run ${RUN})`);
+  const anon = new Client("anon");
+  const health = await anon.get("/api/health");
+  check("health: platform schema ready", health.status === 200 && health.data?.ok && health.data.schema === "bm_saas", health.data);
+  const landing = await anon.get("/");
+  check("landing page with 'Prueba 3 días gratis'", landing.status === 200 && String(landing.data).includes("Prueba 3 días gratis"));
+  const demo = await anon.get("/barber-mafia");
+  check("demo shop page (/barber-mafia) renders", demo.status === 200 && String(demo.data).includes("Agendar cita"), demo.status);
+  const legacy = await anon.get("/reservar?tel=%2B56912345678&nombre=Ana");
+  check("old /reservar redirects to /barber-mafia/reservar keeping the query", [307, 308].includes(legacy.status) && (legacy.headers.get("location") || "").includes("/barber-mafia/reservar?tel=%2B56912345678&nombre=Ana"), legacy.headers.get("location"));
+  const demoBook = await anon.get("/barber-mafia/reservar");
+  check("demo booking page renders", demoBook.status === 200);
+  check("unknown shop slug → 404", (await anon.get(`/no-existe-${RUN}`)).status === 404);
+
+  const A = await setupShop("A");
+  const B = await setupShop("B");
+  check("A and B got different slugs", A.slug && B.slug && A.slug !== B.slug);
+
+  console.log("— owner isolation");
+  for (const [me, other] of [[A, B], [B, A]]) {
+    const t = `${me.tag}→${other.tag}`;
+    const mine = await me.owner.get("/api/admin");
+    check(`${t}: owner panel lists no barber of the other shop`, !mine.data.barbers.some((b) => b.id === other.barber.id));
+    check(`${t}: owner panel lists no service of the other shop`, !mine.data.services.some((s) => s.id === other.service.id));
+    check(`${t}: owner panel lists no booking of the other shop`, !mine.data.bookings.some((b) => b.id === other.booking.id));
+    check(`${t}: owner panel lists no block of the other shop`, !mine.data.blocks.some((b) => b.id === other.block?.id));
+    let r = await me.owner.post("/api/admin", { action: "saveBarber", id: other.barber.id, name: "Hackeado", schedule: allWeek });
+    check(`${t}: cannot edit the other shop's barber`, r.status === 400, r.data);
+    r = await me.owner.post("/api/admin", { action: "saveService", id: other.service.id, name: "Hackeado", price: 1, duration: 30 });
+    check(`${t}: cannot edit the other shop's service`, r.status === 400, r.data);
+    await me.owner.post("/api/admin", { action: "deleteService", id: other.service.id });
+    await me.owner.post("/api/admin", { action: "deleteBarber", id: other.barber.id, force: true });
+    await me.owner.post("/api/admin", { action: "deleteBlock", id: other.block?.id });
+    await me.owner.post("/api/admin", { action: "move", kind: "barber", id: other.barber.id, delta: 1 });
+    r = await me.owner.post("/api/admin", { action: "setBookingStatus", id: other.booking.id, status: "cancelada" });
+    check(`${t}: cannot cancel the other shop's booking`, r.status === 400, r.data);
+    r = await me.owner.post("/api/admin", { action: "confirmBooking", id: other.booking.id });
+    check(`${t}: cannot confirm the other shop's booking`, r.status === 400, r.data);
+    await me.owner.post("/api/admin", { action: "deleteBooking", id: other.booking.id });
+    r = await me.owner.post("/api/admin", { action: "addBlock", barberId: other.barber.id, startDate: chileDate(5), reason: "x" });
+    check(`${t}: cannot block the other shop's barber`, r.status === 400, r.data);
+    r = await me.owner.post("/api/admin", { action: "saveBarber", name: "Con foto ajena", photoId: other.photoId, schedule: allWeek });
+    const after = await me.owner.get("/api/admin");
+    const created = after.data.barbers.find((b) => b.name === "Con foto ajena");
+    check(`${t}: cannot use the other shop's photo`, created && created.photoId === null, created);
+    if (created) await me.owner.post("/api/admin", { action: "deleteBarber", id: created.id, force: true });
+    const theirs = await other.owner.get("/api/admin");
+    check(`${t}: other shop's barber untouched`, theirs.data.barbers.some((b) => b.id === other.barber.id && b.name === `Barbero ${other.tag}`), theirs.data.barbers);
+    check(`${t}: other shop's service untouched`, theirs.data.services.some((s) => s.id === other.service.id && s.name !== "Hackeado"));
+    check(`${t}: other shop's booking untouched`, theirs.data.bookings.some((b) => b.id === other.booking.id && b.status === "confirmada" && !b.barberConfirmed));
+    check(`${t}: other shop's block untouched`, theirs.data.blocks.some((b) => b.id === other.block?.id));
+    r = await me.owner.post("/api/admin", { action: "saveSettings", shopName: "Nombre Robado", whatsapp: "", ownerEmail: other.email, slotStep: 30, bookingDays: 30 });
+    check(`${t}: cannot take the other owner's email`, r.status === 400, r.data);
+    r = await me.owner.get("/api/super");
+    check(`${t}: shop owner has no access to /api/super`, r.status === 403, r.status);
+  }
+
+  console.log("— public API isolation");
+  {
+    let r = await anon.get(`/api/availability?shop=${A.slug}&barber=${B.barber.id}&service=${A.service.id}&date=${A.date}`);
+    check("availability: shop A + barber of B → 404", r.status === 404, r.data);
+    r = await anon.get(`/api/availability?shop=${A.slug}&barber=${A.barber.id}&service=${B.service.id}&date=${A.date}`);
+    check("availability: shop A + service of B → 404", r.status === 404, r.data);
+    r = await anon.post("/api/bookings", { shop: A.slug, barberId: B.barber.id, serviceId: B.service.id, date: A.date, time: "12:00", name: "Mezcla", phone: "+56944444444" });
+    check("booking: shop A with B's barber → 404", r.status === 404, r.data);
+    r = await anon.post("/api/bookings", { shop: A.slug, barberId: A.barber.id, serviceId: B.service.id, date: A.date, time: "12:00", name: "Mezcla", phone: "+56944444444" });
+    check("booking: shop A with B's service → 404", r.status === 404, r.data);
+    r = await anon.post("/api/bookings", { barberId: A.barber.id, serviceId: A.service.id, date: A.date, time: "12:00", name: "Sin tienda", phone: "+56944444444" });
+    check("booking without a shop → 404", r.status === 404, r.data);
+    const pageA = await anon.get(`/${A.slug}`);
+    check("shop A page shows A's barber, not B's", pageA.status === 200 && String(pageA.data).includes(`BARBERO`) && !String(pageA.data).includes(`Test B ${RUN}`));
+    const card = await fetch(`${BASE}/api/card/${A.booking.code}.png`);
+    check("booking card PNG renders", card.status === 200 && (card.headers.get("content-type") || "").includes("image/png"), card.status);
+  }
+
+  console.log("— barber isolation (cookie and app token)");
+  for (const [me, other] of [[A, B], [B, A]]) {
+    for (const client of [me.barberClient, me.appClient]) {
+      const t = `${me.tag}→${other.tag} (${client === me.appClient ? "Bearer" : "cookie"})`;
+      const mine = await client.get("/api/barber");
+      check(`${t}: barber app loads own data`, mine.status === 200 && mine.data.barber.id === me.barber.id && mine.data.shopSlug === me.slug, mine.data);
+      check(`${t}: barber sees only own bookings`, mine.data.bookings.every((b) => b.barberId === me.barber.id) && !mine.data.bookings.some((b) => b.id === other.booking.id));
+      let r = await client.post("/api/barber", { action: "confirmBooking", id: other.booking.id });
+      check(`${t}: cannot confirm the other shop's booking`, r.status === 400, r.data);
+      r = await client.post("/api/barber", { action: "setBookingStatus", id: other.booking.id, status: "cancelada" });
+      check(`${t}: cannot cancel the other shop's booking`, r.status === 400, r.data);
+      await client.post("/api/barber", { action: "deleteBlock", id: other.block?.id });
+      r = await client.post("/api/barber", { action: "saveProfile", name: `Barbero ${me.tag}`, specialty: "Fades", bio: "Bio", photoId: other.photoId });
+      const again = await client.get("/api/barber");
+      check(`${t}: cannot take the other shop's photo`, again.data.barber.photoId === me.photoId, again.data.barber);
+      const poll = await client.get("/api/barber/poll?after=1");
+      check(`${t}: poll returns only own bookings`, poll.status === 200 && poll.data.bookings.every((b) => b.id !== other.booking.id), poll.data);
+    }
+    const theirs = await other.owner.get("/api/admin");
+    check(`${me.tag}→${other.tag}: other shop's block still there after barber attempts`, theirs.data.blocks.some((b) => b.id === other.block?.id));
+  }
+  {
+    const r = await new Client("forged").req("GET", "/api/barber", undefined, { Authorization: "Bearer abc.def" });
+    check("forged barber token → 401", r.status === 401);
+  }
+
+  console.log("— barber profile, schedule and confirm flow");
+  {
+    let r = await A.appClient.post("/api/barber", { action: "saveProfile", name: "Barbero A Editado", specialty: "Navaja", bio: "Nueva bio", photoId: A.photoId });
+    check("barber edits own name/specialty/info", r.status === 200, r.data);
+    const sched = allWeek.map((d, i) => (i === 1 ? { open: true, start: "11:00", end: "19:00", breaks: [{ start: "14:00", end: "15:00" }] } : d));
+    r = await A.appClient.post("/api/barber", { action: "saveSchedule", schedule: sched });
+    const me = await A.appClient.get("/api/barber");
+    check("barber edits own schedule (hours, days, breaks)", r.status === 200 && me.data.barber.schedule[1].start === "11:00" && me.data.barber.schedule[1].breaks.length === 1, me.data.barber.schedule[1]);
+    check("barber's new name shows to the owner", (await A.owner.get("/api/admin")).data.barbers.some((b) => b.name === "Barbero A Editado"));
+    r = await A.appClient.post("/api/barber", { action: "addBlock", startDate: chileDate(30), reason: "día libre" });
+    check("barber adds own day off", r.status === 200, r.data);
+    // Optional: make the client reachable by the WhatsApp bot (local DB only) to test the Cloud API path.
+    let waLocal = false;
+    if (process.env.DATABASE_URL && process.env.WA_SENT) {
+      const pg = (await import("pg")).default;
+      const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: false });
+      await db.connect();
+      await db.query("insert into bm_saas.bm_wa_chats (wa_id, name, last_inbound_at) values ('56922222222', 'Cliente A', now()) on conflict (wa_id) do update set last_inbound_at = now()");
+      await db.end();
+      waLocal = true;
+    }
+    const before = waLocal && existsSync(process.env.WA_SENT) ? readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).length : 0;
+    r = await A.appClient.post("/api/barber", { action: "confirmBooking", id: A.booking.id });
+    check("barber confirms own booking", r.status === 200 && r.data.ok, r.data);
+    check("confirm returns the 'Listo… ✅ Confirmado' text", typeof r.data?.message === "string" && r.data.message.startsWith("Listo *Cliente*") && r.data.message.includes("✅ *Confirmado*"), r.data?.message);
+    if (waLocal) {
+      await new Promise((res) => setTimeout(res, 400));
+      const lines = readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).slice(before).map((l) => JSON.parse(l));
+      check("WhatsApp Cloud API: confirmation sent through the bot", r.data.sent === true && r.data.reason === "whatsapp", r.data);
+      check("WhatsApp Cloud API: text message is the 'Listo… ✅ Confirmado' text", lines[0]?.body?.type === "text" && lines[0].body.text.body === r.data.message, lines[0]);
+      check("WhatsApp Cloud API: then the card image /api/card/<code>.png", lines[1]?.body?.type === "image" && lines[1].body.image.link.endsWith(`/api/card/${A.booking.code}.png`), lines[1]);
+    } else {
+      check("client not reachable by the bot → fallback to the share/wa.me flow", r.data.sent === false && ["not_configured", "window_closed", "bot_off", "send_failed"].includes(r.data.reason), r.data);
+    }
+    const admin = await A.owner.get("/api/admin");
+    const bk = admin.data.bookings.find((b) => b.id === A.booking.id);
+    check("owner sees the booking as confirmed by the barber", bk?.barberConfirmed === true && bk.confirmChannel === (waLocal ? "whatsapp" : "app"), bk);
+    r = await B.owner.post("/api/admin", { action: "confirmBooking", id: B.booking.id });
+    check("owner can also confirm a booking of their shop", r.status === 200 && r.data.ok, r.data);
+  }
+
+  console.log("— billing");
+  {
+    const r = await A.owner.post("/api/admin", { action: "checkout", plan: "mensual", payerEmail: "comprador@example.com" });
+    check("checkout answers (Mercado Pago link, or 'pagos no configurados' when MP is off)", (r.status === 200 && /^https:\/\/(www\.)?mercadopago\./.test(r.data?.url || "")) || r.status === 503, r.data);
+    if (r.status === 200) console.log(`    MP checkout created: ${r.data.url.split("?")[0]}…`);
+    const bad = await A.owner.post("/api/admin", { action: "checkout", plan: "gratis", payerEmail: "comprador@example.com" });
+    check("checkout refuses an unknown plan", bad.status === 400 || bad.status === 503, bad.data);
+  }
+  if (process.env.SUPER_EMAIL && process.env.SUPER_PASSWORD) {
+    const sup = new Client("super");
+    const login = await sup.post("/api/admin/auth", { action: "password", email: process.env.SUPER_EMAIL, password: process.env.SUPER_PASSWORD });
+    check("super-admin logs in", login.status === 200, login.data);
+    let r = await sup.get("/api/super");
+    check("super-admin sees every shop", r.status === 200 && r.data.shops.some((s) => s.slug === A.slug) && r.data.shops.some((s) => s.slug === B.slug), r.status);
+    const shopA = r.data?.shops?.find((s) => s.slug === A.slug);
+    r = await sup.post("/api/super", { action: "setStatus", shopId: shopA?.id, status: "suspended" });
+    check("super-admin suspends shop A", r.status === 200, r.data);
+    const page = await anon.get(`/${A.slug}`);
+    check("suspended shop page says it is not taking bookings", page.status === 200 && String(page.data).includes("no está recibiendo reservas"));
+    const book = await anon.post("/api/bookings", { shop: A.slug, barberId: A.barber.id, serviceId: A.service.id, date: A.date, time: "13:00", name: "Suspendido", phone: "+56955555555" });
+    check("suspended shop refuses bookings (403)", book.status === 403, book.data);
+    const barberDenied = await A.appClient.post("/api/barber", { action: "saveSchedule", schedule: allWeek });
+    check("suspended shop: barber app changes blocked (403)", barberDenied.status === 403, barberDenied.data);
+    check("shop B still takes bookings", (await anon.get(`/api/availability?shop=${B.slug}&barber=${B.barber.id}&service=${B.service.id}&date=${B.date}`)).status === 200);
+    r = await sup.post("/api/super", { action: "markPaid", shopId: shopA?.id, plan: "mensual" });
+    const afterPaid = await A.owner.get("/api/admin");
+    check("transfer marked in /super → shop A active, paid ~1 month", r.status === 200 && afterPaid.data.billing.status === "active" && afterPaid.data.billing.paidUntil, afterPaid.data.billing);
+    r = await sup.post("/api/super", { action: "extendTrial", shopId: shopA?.id, days: 3 });
+    check("super-admin extends a trial", r.status === 200, r.data);
+  } else {
+    console.log("  (super-admin checks skipped: SUPER_EMAIL/SUPER_PASSWORD not set)");
+  }
+
+  console.log("— cleanup");
+  for (const shop of [A, B]) {
+    const r = await shop.owner.post("/api/admin", { action: "deleteShop", confirm: shop.slug });
+    check(`${shop.tag}: owner deletes the test shop`, r.status === 200, r.data);
+    check(`${shop.tag}: deleted shop page is gone (404)`, (await anon.get(`/${shop.slug}`)).status === 404);
+    check(`${shop.tag}: deleted barber can no longer use the app`, (await shop.appClient.get("/api/barber")).status === 401);
+  }
+
+  console.log(`\n${passed} passed, ${failures.length} failed`);
+  if (failures.length) { console.log("Failed:\n - " + failures.join("\n - ")); process.exit(1); }
+}
+
+main().catch((error) => { console.error(error); process.exit(1); });

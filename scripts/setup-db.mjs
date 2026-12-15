@@ -5,7 +5,8 @@ import pg from "pg";
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("Falta DATABASE_URL");
-const client = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url);
+const client = new pg.Client({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false } });
 await client.connect();
 const dir = new URL("../", import.meta.url);
 await client.query(await readFile(new URL("scripts/schema.sql", dir), "utf8"));

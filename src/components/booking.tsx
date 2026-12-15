@@ -143,7 +143,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
   useEffect(() => {
     if (step !== "date" || !barber || !service) return;
     const controller = new AbortController();
-    const params = new URLSearchParams({ date: currentDate, barber: String(barber.id), service: String(service.id) });
+    const params = new URLSearchParams({ shop: settings.slug, date: currentDate, barber: String(barber.id), service: String(service.id) });
     fetch(`/api/availability?${params}`, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         const data = await response.json();
@@ -154,7 +154,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
       })
       .catch((err: Error) => { if (err.name !== "AbortError") setSlotError(err.message || "No pudimos consultar los horarios."); });
     return () => controller.abort();
-  }, [step, currentDate, barber, service]);
+  }, [step, currentDate, barber, service, settings.slug]);
 
   const openLine = useMemo(() => {
     const order = [1, 2, 3, 4, 5, 6, 0];
@@ -209,7 +209,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
       const response = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId: service.id, barberId: barber.id, date: currentDate, time, name, phone, email }),
+        body: JSON.stringify({ shop: settings.slug, serviceId: service.id, barberId: barber.id, date: currentDate, time, name, phone, email }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -239,7 +239,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
   if (!barber || services.length === 0) {
     return (
       <main className="mf">
-        <Header shopName={shopName} step="barber" onHome={() => undefined} onBookings={() => undefined} />
+        <Header shopName={shopName} home={`/${settings.slug}`} step="barber" onHome={() => undefined} onBookings={() => undefined} />
         <section className="mf-empty"><Display>{shopName}</Display><p>Aún no hay horas disponibles para reservar en línea.</p>{helpLink && <a className="mf-help" href={helpLink} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /> <i /> Escríbenos por WhatsApp</a>}</section>
       </main>
     );
@@ -282,7 +282,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           </div>
         </div>
       )}
-      <Header shopName={shopName} step={step} onHome={() => go("barber")} onBookings={() => go(serviceId ? "date" : "service")} />
+      <Header shopName={shopName} home={`/${settings.slug}`} step={step} onHome={() => go("barber")} onBookings={() => go(serviceId ? "date" : "service")} />
 
       {step === "barber" && (
         <section className="mf-barber" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} aria-label="Elige tu barbero">
@@ -458,7 +458,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
               </a>
             )}
             <p className="mf-done-address">{[settings.address, settings.city].filter(Boolean).join(" · ")}</p>
-            <Link className="mf-help" href="/">Volver al inicio</Link>
+            <Link className="mf-help" href={`/${settings.slug}`}>Volver al inicio</Link>
           </div>
         </section>
       )}
@@ -469,15 +469,15 @@ export default function Booking({ settings, services, barbers, today, closedDays
   );
 }
 
-function Header({ shopName, step, onHome, onBookings }: { shopName: string; step: Step; onHome: () => void; onBookings: () => void }) {
+function Header({ shopName, home: homeHref, step, onHome, onBookings }: { shopName: string; home: string; step: Step; onHome: () => void; onBookings: () => void }) {
   const home = step === "barber";
   return (
     <header className="mf-header">
-      <Link href="/" className="mf-brand" aria-label={`${shopName}, ir al inicio`}><span>{shopName}</span></Link>
+      <Link href={homeHref} className="mf-brand" aria-label={`${shopName}, ir al inicio`}><span>{shopName}</span></Link>
       <nav aria-label="Reserva">
         <button type="button" className={home ? "active" : ""} aria-current={home ? "page" : undefined} onClick={onHome}>Inicio</button>
         <button type="button" className={!home ? "active" : ""} aria-current={!home ? "page" : undefined} onClick={onBookings} disabled={step === "done"}>Reservas</button>
-        <Link href="/" className="mf-icon" aria-label="Página de la barbería"><Store size={19} /></Link>
+        <Link href={homeHref} className="mf-icon" aria-label="Página de la barbería"><Store size={19} /></Link>
       </nav>
     </header>
   );

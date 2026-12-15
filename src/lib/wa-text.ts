@@ -1,0 +1,44 @@
+// The WhatsApp texts, shared by the bot (server) and the "Enviar confirmación al cliente" share flow
+// (browser), so the client reads exactly the same words either way. Pure functions only.
+import { addDays, longDate, todayInChile } from "./time";
+
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
+export const cleanName = (name: string) => name.replace(/[*_~`]/g, "").trim().slice(0, 60);
+
+export function clock(time: string) {
+  const [h, m] = time.split(":").map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
+}
+const DAY_WORDS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+/** "hoy", "mañana", "el miércoles" (this week) or "el miércoles 23 de diciembre". */
+export function dayPhrase(date: string, today = todayInChile()) {
+  if (date === today) return "hoy";
+  if (date === addDays(today, 1)) return "mañana";
+  if (date > today && date <= addDays(today, 6)) return `el ${DAY_WORDS[new Date(`${date}T12:00:00Z`).getUTCDay()]}`;
+  return `el ${longDate(date)}`;
+}
+
+export type BookingTextInput = { name: string; date: string; time: string; service: string; barber: string; address: string };
+
+function listoLines(b: BookingTextInput, today?: string) {
+  const lines = [
+    `Listo *${firstName(cleanName(b.name)) || "👋"}*, tu reserva quedó agendada para ${dayPhrase(b.date, today).replace(/^(el )?(.*)$/, (_m, el, rest) => `${el ?? ""}*${rest} a las ${clock(b.time)}*`)} 👍`,
+    "",
+    `💈 *${b.service}* con *${b.barber}*`,
+  ];
+  if (b.address) lines.push(`📍 ${b.address}`);
+  return lines;
+}
+
+/** The bot's message after a booking (followed by the "✅ Confirmado" reply button). */
+export function bookingText(b: BookingTextInput, today?: string) {
+  return [...listoLines(b, today), "", "¿Nos confirmas que vienes? Toca el botón 👇"].join("\n");
+}
+
+/** What the client gets when the barber confirms the booking (then the card image). */
+export function barberConfirmText(b: BookingTextInput, today?: string) {
+  return [...listoLines(b, today), "", `✅ *Confirmado* por ${firstName(b.barber) || "tu barbero"}. ¡Te esperamos!`].join("\n");
+}
+
+export const confirmedCaption = (name: string) =>
+  `¡Perfecto, *${firstName(cleanName(name)) || "👋"}*! Tu reserva quedó confirmada. Te esperamos 💈\nSi necesitas moverla o cancelarla, escríbenos por aquí.`;

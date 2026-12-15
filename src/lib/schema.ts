@@ -1,0 +1,323 @@
+import type { PoolClient } from "pg";
+
+// The multi-tenant platform's tables, in their own schema so the old single-shop app (public.bm_*) is
+// never touched. On the first run the old shop (public.bm_settings + its barbers, services, blocks,
+// bookings and images) is copied in as shop 1, slug "barber-mafia", exempt from billing. Everything here is
+// idempotent: it runs once per server instance, under an advisory lock.
+export const SCHEMA = "bm_saas";
+export const DEMO_SHOP_ID = 1;
+export const DEMO_SLUG = "barber-mafia";
+/** New rows start above this id, so ids copied from the old app never collide with platform rows. */
+const ID_FLOOR = 100000;
+
+const TABLES = `
+create table if not exists bm_shops (
+  id serial primary key,
+  slug text not null unique,
+  shop_name text not null,
+  tagline text not null default '',
+  city text not null default '',
+  address text not null default '',
+  whatsapp text not null default '',
+  instagram text not null default '',
+  owner_email text not null,
+  owner_password text,
+  slot_step int not null default 30,
+  booking_days int not null default 30,
+  wa_enabled boolean not null default true,
+  wa_greeting text not null default '',
+  -- Later: each shop's own WhatsApp number. Null = the platform's bot number serves the shop.
+  wa_phone_number_id text,
+  plan_status text not null default 'trial' check (plan_status in ('trial', 'active', 'suspended')),
+  exempt boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists bm_shops_owner_email on bm_shops (lower(owner_email));
+
+create table if not exists bm_images (
+  id bigserial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  mime text not null,
+  data bytea not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_images_shop on bm_images (shop_id);
+
+create table if not exists bm_barbers (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  name text not null,
+  specialty text not null default '',
+  bio text not null default '',
+  photo_id bigint references bm_images(id) on delete set null,
+  sort int not null default 0,
+  active boolean not null default true,
+  deleted boolean not null default false,
+  schedule jsonb not null,
+  email text,
+  password_hash text,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_barbers_shop on bm_barbers (shop_id);
+-- A barber email belongs to one barber on the whole platform: the email alone finds the barber and their shop.
+create unique index if not exists bm_barbers_email on bm_barbers (lower(email)) where email is not null and email <> '' and not deleted;
+
+create table if not exists bm_services (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  name text not null,
+  description text not null default '',
+  price int not null,
+  duration int not null,
+  photo_id bigint references bm_images(id) on delete set null,
+  caption text not null default '',
+  sort int not null default 0,
+  active boolean not null default true,
+  deleted boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_services_shop on bm_services (shop_id);
+
+create table if not exists bm_blocks (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  barber_id int references bm_barbers(id) on delete cascade,
+  start_date date not null,
+  end_date date not null,
+  start_time text,
+  end_time text,
+  reason text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_blocks_shop on bm_blocks (shop_id);
+
+create table if not exists bm_bookings (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  barber_id int not null references bm_barbers(id) on delete cascade,
+  service_id int references bm_services(id) on delete set null,
+  barber_name text not null,
+  service_name text not null,
+  price int not null,
+  duration int not null,
+  day date not null,
+  start_min int not null,
+  end_min int not null,
+  client_name text not null,
+  client_phone text not null,
+  client_email text not null default '',
+  status text not null default 'confirmada' check (status in ('confirmada', 'realizada', 'cancelada')),
+  code text not null default substr(replace(gen_random_uuid()::text, '-', ''), 1, 20),
+  wa_confirmed_at timestamptz,
+  barber_confirmed_at timestamptz,
+  confirm_sent_at timestamptz,
+  confirm_channel text,
+  created_at timestamptz not null default now(),
+  constraint bm_no_double_booking exclude using gist (barber_id with =, day with =, int4range(start_min, end_min) with &&) where (status <> 'cancelada')
+);
+create index if not exists bm_bookings_shop_day on bm_bookings (shop_id, day);
+create unique index if not exists bm_bookings_code on bm_bookings (code);
+
+create table if not exists bm_codes (
+  id serial primary key,
+  email text not null,
+  purpose text not null default 'owner',
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts int not null default 0,
+  used boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_codes_email on bm_codes (lower(email));
+
+create table if not exists bm_wa_chats (
+  wa_id text primary key,
+  shop_id int references bm_shops(id) on delete set null,
+  name text not null default '',
+  last_inbound_at timestamptz,
+  paused_until timestamptz,
+  state text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists bm_wa_events (
+  id bigserial primary key,
+  shop_id int,
+  wa_id text not null default '',
+  direction text not null,
+  kind text not null default '',
+  msg_id text,
+  detail text not null default '',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists bm_wa_events_msg on bm_wa_events (msg_id) where msg_id is not null;
+create index if not exists bm_wa_events_at on bm_wa_events (created_at);
+
+create table if not exists bm_subscriptions (
+  shop_id int primary key references bm_shops(id) on delete cascade,
+  manual_status boolean not null default false,
+  trial_ends_at timestamptz,
+  paid_until timestamptz,
+  plan text,
+  mp_preapproval_id text unique,
+  mp_status text,
+  mp_plan text,
+  payer_email text,
+  authorized_at timestamptz,
+  cancelled_at timestamptz,
+  next_charge_at timestamptz,
+  checked_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+create table if not exists bm_payments (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  source text not null,
+  mp_ref text unique,
+  plan text,
+  amount int not null,
+  status text not null,
+  paid_at timestamptz not null default now(),
+  period_until timestamptz,
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_payments_shop on bm_payments (shop_id, paid_at desc);
+
+create table if not exists bm_barber_devices (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  barber_id int not null references bm_barbers(id) on delete cascade,
+  token text not null unique,
+  platform text not null default 'android',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+`;
+
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices"];
+
+async function legacyExists(client: PoolClient) {
+  const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");
+  return Boolean(rows[0]?.ok);
+}
+
+/** Copies the old single-shop app into shop 1 (ids kept, so card links /api/card/<code> keep working). */
+async function copyLegacyShop(client: PoolClient) {
+  if (await legacyExists(client)) {
+    await client.query(`
+      insert into bm_shops (id, slug, shop_name, tagline, city, address, whatsapp, instagram, owner_email, owner_password, slot_step, booking_days, wa_enabled, wa_greeting, plan_status, exempt)
+      select 1, '${DEMO_SLUG}', s.shop_name, s.tagline, s.city, s.address, s.whatsapp, s.instagram, s.owner_email, s.owner_password, s.slot_step, s.booking_days,
+             coalesce((to_jsonb(s)->>'wa_enabled')::boolean, true), coalesce(to_jsonb(s)->>'wa_greeting', ''), 'active', true
+      from public.bm_settings s where s.id = 1
+      on conflict (id) do nothing`);
+  }
+  await client.query(`insert into bm_shops (id, slug, shop_name, city, owner_email, plan_status, exempt)
+    values (1, '${DEMO_SLUG}', 'Barber Mafia', 'Los Ángeles', 'cristian.chavarria26@gmail.com', 'active', true) on conflict (id) do nothing`);
+  if (await legacyExists(client)) await copyLegacyData(client);
+}
+
+/** Shop 1's barbers, services, blocks, bookings and images from public.bm_* (only rows not copied yet). */
+export async function copyLegacyData(client: PoolClient) {
+  const exists = async (table: string) => Boolean((await client.query(`select to_regclass('public.${table}') is not null as ok`)).rows[0]?.ok);
+  if (await exists("bm_images")) {
+    await client.query(`insert into bm_images (id, shop_id, mime, data, created_at)
+      select id, 1, mime, data, created_at from public.bm_images on conflict (id) do nothing`);
+  }
+  if (await exists("bm_barbers")) {
+    await client.query(`insert into bm_barbers (id, shop_id, name, specialty, photo_id, sort, active, deleted, schedule, email, password_hash, created_at)
+      select b.id, 1, b.name, b.specialty, case when exists (select 1 from bm_images i where i.id = b.photo_id) then b.photo_id end, b.sort, b.active, b.deleted, b.schedule,
+             case when b.deleted then null else b.email end, b.password_hash, b.created_at
+      from public.bm_barbers b
+      where not exists (select 1 from bm_barbers x where lower(x.email) = lower(b.email) and x.id <> b.id and not x.deleted and not b.deleted)
+      on conflict (id) do nothing`);
+  }
+  if (await exists("bm_services")) {
+    await client.query(`insert into bm_services (id, shop_id, name, description, price, duration, photo_id, caption, sort, active, deleted, created_at)
+      select s.id, 1, s.name, s.description, s.price, s.duration, case when exists (select 1 from bm_images i where i.id = s.photo_id) then s.photo_id end,
+             coalesce(to_jsonb(s)->>'caption', ''), s.sort, s.active, s.deleted, s.created_at
+      from public.bm_services s on conflict (id) do nothing`);
+  }
+  if (await exists("bm_blocks")) {
+    await client.query(`insert into bm_blocks (id, shop_id, barber_id, start_date, end_date, start_time, end_time, reason, created_at)
+      select k.id, 1, k.barber_id, k.start_date, k.end_date, k.start_time, k.end_time, k.reason, k.created_at
+      from public.bm_blocks k where k.barber_id is null or exists (select 1 from bm_barbers b where b.id = k.barber_id)
+      on conflict (id) do nothing`);
+  }
+  if (await exists("bm_bookings")) {
+    await client.query(`insert into bm_bookings (id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email, status, code, wa_confirmed_at, created_at)
+      select k.id, 1, k.barber_id, case when exists (select 1 from bm_services s where s.id = k.service_id) then k.service_id end, k.barber_name, k.service_name, k.price, k.duration, k.day, k.start_min, k.end_min,
+             k.client_name, k.client_phone, k.client_email, k.status,
+             coalesce(to_jsonb(k)->>'code', substr(replace(gen_random_uuid()::text, '-', ''), 1, 20)),
+             (to_jsonb(k)->>'wa_confirmed_at')::timestamptz, k.created_at
+      from public.bm_bookings k
+      where exists (select 1 from bm_barbers b where b.id = k.barber_id)
+        and not exists (select 1 from bm_bookings x where x.code = to_jsonb(k)->>'code')
+      on conflict do nothing`);
+  }
+}
+
+async function bumpSequences(client: PoolClient) {
+  for (const table of ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_payments"]) {
+    const floor = table === "bm_shops" || table === "bm_payments" ? 1 : ID_FLOOR;
+    await client.query(`select setval(pg_get_serial_sequence('${table}', 'id'), greatest(coalesce((select max(id) from ${table}), 1), ${floor}))`);
+  }
+}
+
+export async function migrate(client: PoolClient) {
+  await client.query("select pg_advisory_lock(7270015)");
+  try {
+    await client.query("create extension if not exists btree_gist");
+    await client.query(`create schema if not exists ${SCHEMA}`);
+    await client.query(`set search_path to ${SCHEMA}, public, extensions`);
+    // Statements one by one (some drivers refuse several commands with parameters).
+    for (const statement of TABLES.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await client.query(statement);
+    const { rows } = await client.query("select 1 from bm_shops where id = 1");
+    if (!rows.length) {
+      await client.query("begin");
+      try {
+        await copyLegacyShop(client);
+        await bumpSequences(client);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    }
+    await client.query(`insert into bm_subscriptions (shop_id, manual_status, trial_ends_at) select id, true, null from bm_shops where exempt on conflict (shop_id) do nothing`);
+    for (const table of RLS) await client.query(`alter table ${table} enable row level security`);
+  } finally {
+    await client.query("select pg_advisory_unlock(7270015)").catch(() => undefined);
+  }
+}
+
+/**
+ * Before the platform replaces the old app in production: shop 1 gets again what the old app holds now
+ * (bookings made there since the first copy, edited barbers/services/settings). Super-admin only.
+ */
+export async function resyncLegacyShop(client: PoolClient) {
+  if (!(await legacyExists(client))) return { ok: false as const, error: "No hay datos de la app anterior." };
+  await client.query("begin");
+  try {
+    await copyLegacyData(client); // new images, barbers and services first, so the updates below can point at them
+    await client.query(`update bm_shops t set shop_name = s.shop_name, tagline = s.tagline, city = s.city, address = s.address, whatsapp = s.whatsapp, instagram = s.instagram,
+        owner_email = s.owner_email, owner_password = coalesce(s.owner_password, t.owner_password), slot_step = s.slot_step, booking_days = s.booking_days, updated_at = now()
+      from public.bm_settings s where s.id = 1 and t.id = 1`);
+    // Rows of shop 1 that came from the old app (ids under the floor) are replaced by its current copy.
+    await client.query(`delete from bm_bookings where shop_id = 1 and id < ${ID_FLOOR}`);
+    await client.query(`delete from bm_blocks where shop_id = 1 and id < ${ID_FLOOR}`);
+    await client.query(`update bm_barbers t set name = b.name, specialty = b.specialty, photo_id = b.photo_id, sort = b.sort, active = b.active, deleted = b.deleted, schedule = b.schedule,
+        email = case when b.deleted then null else b.email end, password_hash = b.password_hash
+      from public.bm_barbers b where t.id = b.id and t.shop_id = 1`);
+    await client.query(`update bm_services t set name = s.name, description = s.description, price = s.price, duration = s.duration, photo_id = s.photo_id, sort = s.sort, active = s.active, deleted = s.deleted
+      from public.bm_services s where t.id = s.id and t.shop_id = 1`);
+    await copyLegacyData(client);
+    await bumpSequences(client);
+    await client.query("commit");
+    return { ok: true as const };
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}

@@ -5,28 +5,60 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Camera, LogOut, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } from "./panel-kit";
+import { PlanTab, type BillingInfo } from "./plan-tab";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
-type Data = { today: string; settings: Settings & { hasPassword: boolean }; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[] };
-type Auth = { loggedIn: boolean; mode: "code" | "password" | "setup"; hasPassword: boolean; emailHint: string };
-type Tab = "reservas" | "barberos" | "servicios" | "barberia";
+type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo };
+type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
+type Tab = "reservas" | "barberos" | "servicios" | "barberia" | "plan";
+const TAB_LABEL: Record<Tab, string> = { reservas: "Reservas", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
 
-export default function AdminApp() {
+export default function AdminApp({ signup = false }: { signup?: boolean }) {
   const [auth, setAuth] = useState<Auth | null>(null);
-  const load = useCallback(() => api<Auth>("/api/admin/auth").then(setAuth).catch(() => setAuth({ loggedIn: false, mode: "password", hasPassword: true, emailHint: "" })), []);
+  const [mode, setMode] = useState<"login" | "signup">(signup ? "signup" : "login");
+  const load = useCallback(() => api<Auth>("/api/admin/auth").then(setAuth).catch(() => setAuth({ loggedIn: false, shop: null, superAdmin: false, mailReady: false })), []);
   useEffect(() => { void load(); }, [load]);
   if (!auth) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
-  if (!auth.loggedIn) return <Login auth={auth} onDone={load} />;
-  return <Panel onLogout={load} />;
+  if (!auth.loggedIn) return mode === "signup" ? <Signup onDone={load} onLogin={() => setMode("login")} /> : <Login auth={auth} onDone={load} onSignup={() => setMode("signup")} />;
+  return <Panel onLogout={load} welcome={signup} />;
 }
 
-function Login({ auth, onDone }: { auth: Auth; onDone: () => void }) {
-  const [usePassword, setUsePassword] = useState(auth.mode === "password");
-  const [sent, setSent] = useState(false);
+function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }) {
+  const [form, setForm] = useState({ shopName: "", city: "", email: "", password: "", accept: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <main className="pk pk-login">
+      <form className="pk-card" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError("");
+        try { await api("/api/admin/auth", { action: "signup", ...form }); window.history.replaceState(null, "", "/admin?bienvenida=1"); onDone(); }
+        catch (err) { setError(err instanceof Error ? err.message : "No pudimos crear tu barbería."); }
+        setBusy(false);
+      }}>
+        <p className="pk-kicker">PRUEBA 3 DÍAS GRATIS</p>
+        <h1 className="pk-title">CREA TU BARBERÍA</h1>
+        <label>Nombre de la barbería<input value={form.shopName} maxLength={60} onChange={(e) => setForm({ ...form, shopName: e.target.value })} placeholder="Ej: Barbería Don Pepe" required autoFocus /></label>
+        <label>Ciudad<input value={form.city} maxLength={60} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Ej: Los Ángeles" /></label>
+        <label>Tu correo<input type="email" autoComplete="email" value={form.email} maxLength={160} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+        <label>Contraseña<input type="password" autoComplete="new-password" value={form.password} minLength={8} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="mínimo 8 caracteres" required /></label>
+        <label className="pk-inline"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /> Acepto la <a href="/privacidad" target="_blank">política de privacidad</a> y que, después de los 3 días de prueba, la barbería se suspende si no elijo un plan.</label>
+        <button className="pk-btn wide" disabled={busy || !form.accept}>{busy ? "Creando…" : "Crear mi barbería"}</button>
+        <p className="pk-hint">Sin tarjeta. Después eliges un plan: Mensual $29.990, Semestral $89.990 o Anual $129.990.</p>
+        {error && <p className="pk-error">{error}</p>}
+        <button type="button" className="pk-link" onClick={onLogin}>Ya tengo una barbería: ingresar</button>
+        <Link href="/" className="pk-back">← Volver</Link>
+      </form>
+    </main>
+  );
+}
+
+function Login({ auth, onDone, onSignup }: { auth: Auth; onDone: () => void; onSignup: () => void }) {
+  const [email, setEmail] = useState("");
+  const [step, setStep] = useState<"email" | "password" | "code">("email");
+  const [info, setInfo] = useState<{ hasPassword: boolean; canCode: boolean; emailHint: string } | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [password2, setPassword2] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function run(work: () => Promise<unknown>) {
@@ -34,91 +66,135 @@ function Login({ auth, onDone }: { auth: Auth; onDone: () => void }) {
     try { await work(); } catch (e) { setError(e instanceof Error ? e.message : "Algo falló."); }
     setBusy(false);
   }
+  const sendCode = () => run(async () => { await api("/api/admin/auth", { action: "send-code", email }); setCode(""); setStep("code"); });
   return (
     <main className="pk pk-login">
       <div className="pk-card">
         <p className="pk-kicker">PANEL DEL DUEÑO</p>
-        <h1 className="pk-title">ADMINISTRACIÓN</h1>
-        {auth.mode === "setup" ? (
-          <form onSubmit={(e) => { e.preventDefault(); if (password !== password2) { setError("Las contraseñas no coinciden."); return; } void run(async () => { await api("/api/admin/auth", { action: "setup", password }); onDone(); }); }}>
-            <p>Primera vez: crea la contraseña del panel. Guárdala bien; con ella entrarás siempre.</p>
-            <label>Contraseña nueva<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required /></label>
-            <label>Repite la contraseña<input type="password" autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value)} minLength={8} required /></label>
-            <button className="pk-btn wide" disabled={busy}>Crear contraseña y entrar</button>
-          </form>
-        ) : usePassword ? (
-          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/admin/auth", { action: "password", password }); onDone(); }); }}>
-            <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus /></label>
-            <button className="pk-btn wide" disabled={busy}>Entrar</button>
-            {auth.mode === "code" && <button type="button" className="pk-link" onClick={() => setUsePassword(false)}>Entrar con un código por correo</button>}
-          </form>
-        ) : !sent ? (
-          <div>
-            <p>Te enviaremos un código de 6 dígitos a <b>{auth.emailHint}</b>.</p>
-            <button className="pk-btn wide" disabled={busy} onClick={() => void run(async () => { await api("/api/admin/auth", { action: "send-code" }); setSent(true); })}>{busy ? "Enviando…" : "Enviarme el código"}</button>
-            {auth.hasPassword && <button type="button" className="pk-link" onClick={() => setUsePassword(true)}>Entrar con contraseña</button>}
-          </div>
-        ) : (
-          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/admin/auth", { action: "verify", code }); onDone(); }); }}>
-            <p>Revisa tu correo <b>{auth.emailHint}</b> (y la carpeta de spam) y escribe el código.</p>
-            <label>Código<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus className="pk-code" /></label>
-            <button className="pk-btn wide" disabled={busy || code.length !== 6}>Entrar</button>
-            <button type="button" className="pk-link" disabled={busy} onClick={() => void run(async () => { await api("/api/admin/auth", { action: "send-code" }); setCode(""); })}>Enviar otro código</button>
+        <h1 className="pk-title">INGRESAR</h1>
+        {step === "email" && (
+          <form onSubmit={(e) => { e.preventDefault(); void run(async () => {
+            const found = await api<{ hasPassword: boolean; canCode: boolean; emailHint: string }>("/api/admin/auth", { action: "lookup", email });
+            setInfo(found);
+            if (found.hasPassword) setStep("password");
+            else if (found.canCode) { await api("/api/admin/auth", { action: "send-code", email }); setStep("code"); }
+            else setError("Esta barbería no tiene contraseña y el correo no está disponible. Escríbenos.");
+          }); }}>
+            <label>Correo del dueño<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
+            <button className="pk-btn wide" disabled={busy}>{busy ? "Buscando…" : "Continuar"}</button>
           </form>
         )}
+        {step === "password" && (
+          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/admin/auth", { action: "password", email, password }); onDone(); }); }}>
+            <p className="pk-hint">{email}</p>
+            <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus /></label>
+            <button className="pk-btn wide" disabled={busy}>Entrar</button>
+            {(info?.canCode ?? auth.mailReady) && <button type="button" className="pk-link" disabled={busy} onClick={() => void sendCode()}>Mejor envíame un código por correo</button>}
+          </form>
+        )}
+        {step === "code" && (
+          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/admin/auth", { action: "verify", email, code }); onDone(); }); }}>
+            <p>Revisa tu correo <b>{info?.emailHint || email}</b> (y la carpeta de spam) y escribe el código.</p>
+            <label>Código<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus className="pk-code" /></label>
+            <button className="pk-btn wide" disabled={busy || code.length !== 6}>Entrar</button>
+            <button type="button" className="pk-link" disabled={busy} onClick={() => void sendCode()}>Enviar otro código</button>
+            {info?.hasPassword && <button type="button" className="pk-link" onClick={() => setStep("password")}>Entrar con contraseña</button>}
+          </form>
+        )}
+        {step !== "email" && <button type="button" className="pk-link" onClick={() => { setStep("email"); setError(""); }}>Usar otro correo</button>}
         {error && <p className="pk-error">{error}</p>}
-        <Link href="/" className="pk-back">← Volver a la página</Link>
+        <button type="button" className="pk-link" onClick={onSignup}>¿Aún no tienes cuenta? Crea tu barbería gratis</button>
+        <Link href="/" className="pk-back">← Volver</Link>
       </div>
     </main>
   );
 }
 
-function Panel({ onLogout }: { onLogout: () => void }) {
+function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }) {
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<Tab>("reservas");
+  const [tab, setTab] = useState<Tab>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pago") ? "plan" : "reservas"));
   const [toast, setToast] = useState("");
   const [loadError, setLoadError] = useState("");
   const [past, setPast] = useState(false);
+  const [fallbackFor, setFallbackFor] = useState(0);
   const toastTimer = useRef<number>(0);
+  const first = useRef(true);
   const refresh = useCallback(async () => {
-    try { setData(await api<Data>(`/api/admin${past ? "?past=1" : ""}`)); setLoadError(""); }
+    // Back from Mercado Pago (?pago=mp): ask the server to read the subscription now.
+    const sync = first.current && typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pago") === "mp";
+    first.current = false;
+    const query = [past ? "past=1" : "", sync ? "sync=1" : ""].filter(Boolean).join("&");
+    try { setData(await api<Data>(`/api/admin${query ? `?${query}` : ""}`)); setLoadError(""); }
     catch (e) { if ((e as { status?: number }).status === 401) onLogout(); else setLoadError(e instanceof Error ? e.message : "No pudimos cargar."); }
   }, [onLogout, past]);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { const t = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 60_000); return () => window.clearInterval(t); }, [refresh]);
   const say = (text: string) => { setToast(text); window.clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToast(""), 2600); };
   const act = useCallback(async (body: Record<string, unknown>, done = "Guardado") => {
-    await api("/api/admin", body);
+    const result = await api<Record<string, unknown>>("/api/admin", body);
     say(done);
     await refresh();
+    return result;
   }, [refresh]);
-  const safe = (body: Record<string, unknown>, done?: string) => act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
+  const safe = (body: Record<string, unknown>, done?: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
+  const confirmOne = (id: number) => {
+    act({ action: "confirmBooking", id }, "Cita confirmada")
+      .then((r) => { if (r.sent) say("Cita confirmada: el cliente recibió la confirmación por WhatsApp ✅"); else setFallbackFor(id); })
+      .catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
+  };
 
   if (!data) return <main className="pk"><p className="pk-loading">{loadError || "Cargando…"}</p></main>;
+  const link = typeof window !== "undefined" ? `${window.location.origin}/${data.settings.slug}` : `/${data.settings.slug}`;
+  const b = data.billing;
+  const suspended = !b.exempt && b.status === "suspended";
   return (
     <main className="pk">
       <header className="pk-header">
         <div><small>Panel</small><strong>{data.settings.shopName}</strong></div>
         <div className="pk-header-actions">
-          <Link href="/" target="_blank" className="pk-link">Ver página</Link>
+          {data.superAdmin && <Link href="/super" className="pk-link">Super</Link>}
+          <Link href={`/${data.settings.slug}`} target="_blank" className="pk-link">Ver página</Link>
           <button type="button" className="pk-icon" aria-label="Cerrar sesión" onClick={() => void api("/api/admin/auth", { action: "logout" }).then(onLogout)}><LogOut size={18} /></button>
         </div>
       </header>
+      {suspended ? (
+        <div className="pk-banner danger"><strong>Tu barbería está suspendida.</strong> Tus clientes no pueden reservar y tus barberos no pueden usar su app. <button type="button" className="pk-link" onClick={() => setTab("plan")}>Elige un plan para reactivarla</button></div>
+      ) : !b.exempt && b.status === "trial" ? (
+        <div className="pk-banner">Prueba gratis: te {b.trialDaysLeft === 1 ? "queda 1 día" : `quedan ${b.trialDaysLeft} días`}. <button type="button" className="pk-link" onClick={() => setTab("plan")}>Ver planes</button></div>
+      ) : null}
+      {(welcome || data.barbers.length === 0) && <Onboarding data={data} link={link} go={setTab} />}
       <nav className="pk-tabs">
-        {(["reservas", "barberos", "servicios", "barberia"] as Tab[]).map((t) => (
-          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t === "barberia" ? "Barbería" : t.charAt(0).toUpperCase() + t.slice(1)}</button>
+        {(["reservas", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
+          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{TAB_LABEL[t]}</button>
         ))}
       </nav>
-      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} />}
+      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} fallbackFor={fallbackFor} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
-      {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} />}
+      {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}
+      {tab === "plan" && <PlanTab data={data} act={act} say={say} />}
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );
 }
 
-function BookingsTab({ data, past, setPast, act }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void }) {
+function Onboarding({ data, link, go }: { data: Data; link: string; go: (t: Tab) => void }) {
+  const [copied, setCopied] = useState(false);
+  const steps = [
+    { done: data.barbers.length > 0, text: "Agrega a tus barberos (con foto, horario y su acceso a la app)", tab: "barberos" as Tab },
+    { done: data.services.length > 0, text: "Revisa tus servicios y precios", tab: "servicios" as Tab },
+    { done: Boolean(data.settings.whatsapp && data.settings.address), text: "Completa la dirección y el WhatsApp del local", tab: "barberia" as Tab },
+  ];
+  return (
+    <section className="pk-card pk-onboarding">
+      <strong>Tu página de reservas</strong>
+      <div className="pk-wa-copy"><code>{link}</code><button type="button" className="pk-btn small ghost" onClick={() => { void navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }); }}>{copied ? "Copiado" : "Copiar"}</button></div>
+      <ul>{steps.map((s) => <li key={s.text} className={s.done ? "done" : ""}><button type="button" className="pk-link" onClick={() => go(s.tab)}>{s.done ? "✓" : "○"} {s.text}</button></li>)}</ul>
+    </section>
+  );
+}
+
+function BookingsTab({ data, past, setPast, act, onConfirm, fallbackFor }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void; fallbackFor: number }) {
   const [view, setView] = useState<"hoy" | "proximas">("hoy");
   const [barber, setBarber] = useState(0);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -142,7 +218,7 @@ function BookingsTab({ data, past, setPast, act }: { data: Data; past: boolean; 
         </select>
         <label className="pk-inline"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Ver canceladas</label>
       </div>
-      <BookingList bookings={list} showBarber empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
+      <BookingList bookings={list} showBarber address={data.settings.address || data.settings.city} onConfirm={onConfirm} fallbackFor={fallbackFor} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
     </section>
@@ -178,14 +254,14 @@ function PhotoField({ url, onChange, round }: { url: string; onChange: (v: { id:
   );
 }
 
-type BarberForm = { id: number; name: string; specialty: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; password: string; hasLogin: boolean };
+type BarberForm = { id: number; name: string; specialty: string; bio: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; password: string; hasLogin: boolean };
 const defaultSchedule = (): Schedule => Array.from({ length: 7 }, (_, i) => ({ open: i !== 0, start: "10:00", end: "20:00", breaks: [] }));
 
-function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<void>; safe: (b: Record<string, unknown>, done?: string) => void }) {
+function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
   const [edit, setEdit] = useState<BarberForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", password: "", hasLogin: false }); window.scrollTo({ top: 0 }); };
+  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", bio: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", password: "", hasLogin: false }); window.scrollTo({ top: 0 }); };
   async function save() {
     if (!edit) return;
     setBusy(true); setError("");
@@ -202,13 +278,14 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
           <PhotoField url={edit.photo} onChange={(v) => setEdit({ ...edit, photoId: v?.id ?? null, photo: v?.url ?? "" })} />
           <label>Nombre<input value={edit.name} maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Ej: Mateo Rojas" /></label>
           <label>Especialidad<input value={edit.specialty} maxLength={60} onChange={(e) => setEdit({ ...edit, specialty: e.target.value })} placeholder="Ej: Fades y color" /></label>
+          <label>Sobre el barbero<textarea className="pk-textarea" rows={2} value={edit.bio} maxLength={280} onChange={(e) => setEdit({ ...edit, bio: e.target.value })} placeholder="Ej: 8 años de experiencia, especialista en degradados" /></label>
           <label className="pk-inline"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Activo (aparece para reservar)</label>
         </div>
         <h3 className="pk-sub">Horario semanal</h3>
         <div className="pk-card"><ScheduleEditor value={edit.schedule} onChange={(schedule) => setEdit({ ...edit, schedule })} /></div>
         <h3 className="pk-sub">Acceso del barbero <span className="pk-muted">(opcional)</span></h3>
         <div className="pk-card">
-          <p className="pk-hint">Con correo y contraseña, el barbero entra a <b>/barbero</b> para ver su agenda y cambiar su horario.</p>
+          <p className="pk-hint">Con correo y contraseña, el barbero entra a su app (o a <b>/barbero</b>): ve su agenda, confirma citas y edita su foto, sus datos y su horario.</p>
           <label>Correo<input type="email" value={edit.email} maxLength={160} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="barbero@correo.cl" /></label>
           <label>{edit.hasLogin ? "Nueva contraseña (deja vacío para no cambiarla)" : "Contraseña"}<input type="text" value={edit.password} maxLength={200} onChange={(e) => setEdit({ ...edit, password: e.target.value })} placeholder="mínimo 6 caracteres" autoComplete="off" /></label>
         </div>
@@ -249,7 +326,7 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
 }
 
 type ServiceForm = { id: number; name: string; description: string; price: string; duration: string; photoId: number | null; photo: string; caption: string; active: boolean };
-function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<void>; safe: (b: Record<string, unknown>, done?: string) => void }) {
+function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
   const [edit, setEdit] = useState<ServiceForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -305,8 +382,10 @@ function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, 
   );
 }
 
-function ShopTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<void>; safe: (b: Record<string, unknown>, done?: string) => void }) {
+function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void; link: string; onDeleted: () => void }) {
   const s = data.settings;
+  const [confirmSlug, setConfirmSlug] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [form, setForm] = useState({ shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, ownerEmail: s.ownerEmail, slotStep: s.slotStep, bookingDays: s.bookingDays });
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -317,6 +396,7 @@ function ShopTab({ data, act, safe }: { data: Data; act: (b: Record<string, unkn
   return (
     <section className="pk-section">
       <div className="pk-card">
+        <p className="pk-hint">Enlace de tu página (compártelo en Instagram y WhatsApp): <a href={link} target="_blank" rel="noopener noreferrer"><b>{link}</b></a></p>
         {field("shopName", "Nombre de la barbería", { maxLength: 60 })}
         {field("tagline", "Frase de portada", { maxLength: 120 })}
         <div className="pk-two">{field("city", "Ciudad", { maxLength: 60 })}{field("address", "Dirección", { maxLength: 160, placeholder: "Calle 123" })}</div>
@@ -341,11 +421,22 @@ function ShopTab({ data, act, safe }: { data: Data; act: (b: Record<string, unkn
         <label>{s.hasPassword ? "Nueva contraseña" : "Contraseña"}<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mínimo 8 caracteres" /></label>
         <button type="button" className="pk-btn" disabled={password.length < 8} onClick={() => { safe({ action: "setPassword", password }, "Contraseña guardada"); setPassword(""); }}>Guardar contraseña</button>
       </div>
+      {!s.exempt && (
+        <>
+          <h3 className="pk-sub">Borrar mi barbería</h3>
+          <div className="pk-card">
+            <p className="pk-hint">Se borran para siempre tus barberos, servicios, fotos y reservas. Si tienes una suscripción activa, cancélala primero en «Plan y pago». Para confirmar escribe <b>{s.slug}</b>.</p>
+            <label>Escribe {s.slug}<input value={confirmSlug} onChange={(e) => setConfirmSlug(e.target.value.trim())} autoComplete="off" /></label>
+            <button type="button" className="pk-btn ghost danger" disabled={confirmSlug !== s.slug} onClick={() => { if (!confirm("¿Borrar tu barbería y todos sus datos? No se puede deshacer.")) return; setDeleteError(""); api("/api/admin", { action: "deleteShop", confirm: confirmSlug }).then(onDeleted).catch((e) => setDeleteError(e instanceof Error ? e.message : "No se pudo borrar.")); }}><Trash2 size={16} /> Borrar mi barbería</button>
+            {deleteError && <p className="pk-error">{deleteError}</p>}
+          </div>
+        </>
+      )}
     </section>
   );
 }
 
-function WhatsAppCard({ wa, act }: { wa: WaStatus | null; act: (b: Record<string, unknown>, done?: string) => Promise<void> }) {
+function WhatsAppCard({ wa, act }: { wa: WaStatus | null; act: (b: Record<string, unknown>, done?: string) => Promise<unknown> }) {
   const [enabled, setEnabled] = useState(wa?.enabled ?? true);
   const [greeting, setGreeting] = useState(wa?.greeting ?? "");
   const [reveal, setReveal] = useState(false);

@@ -1,21 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { getSettings } from "@/lib/data";
+import { PLATFORM } from "@/lib/platform";
 import "./globals.css";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const settings = await getSettings().catch(() => null);
-  const name = settings?.shopName || "Barber Mafia";
-  const host = process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
-  return {
-    metadataBase: new URL(host),
-    title: { default: `${name} · Agenda tu hora`, template: `%s · ${name}` },
-    description: `${name}: barbería en ${settings?.city || "Los Ángeles"}. Elige tu barbero, tu servicio y tu hora en menos de un minuto.`,
-    applicationName: name,
-    formatDetection: { telephone: false },
-    openGraph: { type: "website", locale: "es_CL", siteName: name, title: `${name} · Agenda tu hora`, images: ["/og.jpg"] },
-  };
-}
+const host = process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : process.env.SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+
+export const metadata: Metadata = {
+  metadataBase: new URL(host),
+  title: { default: PLATFORM.product, template: `%s · ${PLATFORM.name}` },
+  description: PLATFORM.tagline,
+  applicationName: PLATFORM.name,
+  formatDetection: { telephone: false },
+  openGraph: { type: "website", locale: "es_CL", siteName: PLATFORM.name, title: PLATFORM.product, description: PLATFORM.tagline, images: ["/og.jpg"] },
+};
 
 export const viewport: Viewport = { themeColor: "#ff6a13", width: "device-width", initialScale: 1, viewportFit: "cover" };
 

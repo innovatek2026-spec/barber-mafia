@@ -1,20 +1,30 @@
 "use client";
 
 import "../app/panel.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
-import { api, BlocksEditor, BookingList, ScheduleEditor } from "./panel-kit";
+import { Camera, LogOut, Settings as Gear } from "lucide-react";
+import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
 import type { Barber, Block, Booking, Schedule } from "@/lib/types";
 
-type Data = { today: string; shopName: string; barber: Barber; blocks: Block[]; bookings: Booking[] };
+type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean };
+
+/** Messages to the Android app around the portal (the frame's parent). Only app origins receive them. */
+const APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"];
+function tellApp(message: Record<string, unknown>) {
+  if (typeof window === "undefined" || window.parent === window) return;
+  for (const origin of APP_ORIGINS) {
+    try { window.parent.postMessage({ source: "bm-portal", ...message }, origin); } catch { /* other origin */ }
+  }
+}
 
 export default function BarberApp() {
   const [logged, setLogged] = useState<boolean | null>(null);
   const check = useCallback(() => api<{ loggedIn: boolean }>("/api/barber/auth").then((r) => setLogged(r.loggedIn)).catch(() => setLogged(false)), []);
   useEffect(() => { void check(); }, [check]);
   if (logged === null) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
-  return logged ? <Portal onLogout={() => setLogged(false)} /> : <Login onDone={() => setLogged(true)} />;
+  const out = () => { storeAppToken(""); tellApp({ type: "logout" }); setLogged(false); };
+  return logged ? <Portal onLogout={out} /> : <Login onDone={() => setLogged(true)} />;
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -24,70 +34,139 @@ function Login({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <main className="pk pk-login">
-      <form className="pk-card" onSubmit={async (e) => { e.preventDefault(); setBusy(true); setError(""); try { await api("/api/barber/auth", { email, password }); onDone(); } catch (err) { setError(err instanceof Error ? err.message : "No pudimos entrar."); } setBusy(false); }}>
-        <p className="pk-kicker">PORTAL DEL BARBERO</p>
+      <form className="pk-card" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError("");
+        try {
+          const r = await api<{ token?: string }>("/api/barber/auth", { email, password, app: appMode() });
+          if (r.token) storeAppToken(r.token);
+          onDone();
+        } catch (err) { setError(err instanceof Error ? err.message : "No pudimos entrar."); }
+        setBusy(false);
+      }}>
+        <p className="pk-kicker">APP DEL BARBERO</p>
         <h1 className="pk-title">MI AGENDA</h1>
         <label>Correo<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
         <button className="pk-btn wide" disabled={busy}>Entrar</button>
-        <p className="pk-hint">Tu acceso lo crea el dueño de la barbería.</p>
+        <p className="pk-hint">Tu acceso lo crea el dueño de la barbería en su panel (Barberos › Acceso del barbero).</p>
         {error && <p className="pk-error">{error}</p>}
-        <Link href="/" className="pk-back">← Volver a la página</Link>
+        {appMode() ? <button type="button" className="pk-link" onClick={() => tellApp({ type: "openSettings" })}>Ajustes de la app</button> : <Link href="/" className="pk-back">← Volver</Link>}
       </form>
     </main>
   );
 }
 
+type Tab = "agenda" | "horario" | "perfil";
+
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<"agenda" | "horario">("agenda");
+  const [tab, setTab] = useState<Tab>("agenda");
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [toast, setToast] = useState("");
-  const [password, setPassword] = useState("");
+  const [fallbackFor, setFallbackFor] = useState(0);
+  const told = useRef(false);
   const refresh = useCallback(async () => {
-    try { const d = await api<Data>("/api/barber"); setData(d); setSchedule((s) => s ?? d.barber.schedule); }
-    catch (e) { if ((e as { status?: number }).status === 401) onLogout(); }
+    try {
+      const d = await api<Data>("/api/barber");
+      setData(d);
+      setSchedule((s) => s ?? d.barber.schedule);
+      if (!told.current && appMode()) {
+        told.current = true;
+        try { tellApp({ type: "session", token: window.localStorage.getItem("bm_barber_token") ?? "", latestId: d.latestId }); } catch { /* storage blocked */ }
+      }
+    } catch (e) { if ((e as { status?: number }).status === 401) onLogout(); }
   }, [onLogout]);
   useEffect(() => { void refresh(); }, [refresh]);
-  const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 2500); };
-  const act = async (body: Record<string, unknown>, done: string) => { await api("/api/barber", body); say(done); await refresh(); };
-  const safe = (body: Record<string, unknown>, done: string) => act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
+  useEffect(() => { const t = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 30_000); return () => window.clearInterval(t); }, [refresh]);
+  const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
+  const act = async (body: Record<string, unknown>, done: string) => { const r = await api<Record<string, unknown>>("/api/barber", body); say(done); await refresh(); return r; };
+  const safe = (body: Record<string, unknown>, done: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
+  const confirmOne = (id: number) => {
+    act({ action: "confirmBooking", id }, "Cita confirmada")
+      .then((r) => { if (r.sent) say("Cita confirmada: le llegó la confirmación por WhatsApp ✅"); else setFallbackFor(id); })
+      .catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
+  };
   if (!data || !schedule) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
   const active = data.bookings.filter((b) => b.status !== "cancelada");
+  const pending = active.filter((b) => b.status === "confirmada" && !b.barberConfirmed).length;
   return (
     <main className="pk">
       <header className="pk-header">
         <div><small>{data.shopName}</small><strong>Hola, {data.barber.name.split(" ")[0]}</strong></div>
-        <button type="button" className="pk-icon" aria-label="Cerrar sesión" onClick={() => void api("/api/barber/auth", { action: "logout" }).then(onLogout)}><LogOut size={18} /></button>
+        <div className="pk-header-actions">
+          {appMode() && <button type="button" className="pk-icon" aria-label="Ajustes de la app" onClick={() => tellApp({ type: "openSettings" })}><Gear size={18} /></button>}
+          <button type="button" className="pk-icon" aria-label="Cerrar sesión" onClick={() => void api("/api/barber/auth", { action: "logout" }).finally(onLogout)}><LogOut size={18} /></button>
+        </div>
       </header>
+      {data.suspended && <div className="pk-banner danger"><strong>La barbería tiene el plan suspendido.</strong> Puedes ver tu agenda, pero los cambios están bloqueados hasta que el dueño elija un plan.</div>}
       <nav className="pk-tabs">
-        <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Mi agenda</button>
+        <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Mi agenda{pending ? ` (${pending})` : ""}</button>
         <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Mi horario</button>
+        <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Mi perfil</button>
       </nav>
-      {tab === "agenda" ? (
+      {tab === "agenda" && (
         <section className="pk-section">
-          <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
-          <BookingList bookings={active} showBarber={false} empty="No tienes reservas por venir." onStatus={(id, status) => void safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada")} />
+          <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
+          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} fallbackFor={fallbackFor}
+            onStatus={(id, status) => safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada")} />
         </section>
-      ) : (
+      )}
+      {tab === "horario" && (
         <section className="pk-section">
-          <h3 className="pk-sub">Horario semanal</h3>
+          <h3 className="pk-sub">Horario semanal (días, horas y descansos)</h3>
           <div className="pk-card">
             <ScheduleEditor value={schedule} onChange={setSchedule} />
-            <button type="button" className="pk-btn wide" onClick={() => void safe({ action: "saveSchedule", schedule }, "Horario guardado")}>Guardar horario</button>
+            <button type="button" className="pk-btn wide" onClick={() => safe({ action: "saveSchedule", schedule }, "Horario guardado")}>Guardar horario</button>
           </div>
           <h3 className="pk-sub">Días libres y bloqueos</h3>
           <div className="pk-card">
-            <BlocksEditor blocks={data.blocks.filter((b) => b.barberId === data.barber.id)} today={data.today} label="Sin bloqueos." onAdd={(b) => act({ action: "addBlock", ...b }, "Bloqueo agregado")} onDelete={(id) => act({ action: "deleteBlock", id }, "Bloqueo quitado")} />
-          </div>
-          <h3 className="pk-sub">Cambiar mi contraseña</h3>
-          <div className="pk-card">
-            <label>Nueva contraseña<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mínimo 6 caracteres" /></label>
-            <button type="button" className="pk-btn" disabled={password.length < 6} onClick={() => { void safe({ action: "setPassword", password }, "Contraseña cambiada"); setPassword(""); }}>Guardar</button>
+            <BlocksEditor blocks={data.blocks.filter((b) => b.barberId === data.barber.id)} today={data.today} label="Sin bloqueos." onAdd={async (b) => { await act({ action: "addBlock", ...b }, "Bloqueo agregado"); }} onDelete={async (id) => { await act({ action: "deleteBlock", id }, "Bloqueo quitado"); }} />
           </div>
         </section>
       )}
+      {tab === "perfil" && <Profile data={data} act={act} say={say} />}
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
+  );
+}
+
+function Profile({ data, act, say }: { data: Data; act: (body: Record<string, unknown>, done: string) => Promise<unknown>; say: (t: string) => void }) {
+  const b = data.barber;
+  const [form, setForm] = useState({ name: b.name, specialty: b.specialty, bio: b.bio, photoId: b.photoId as number | null, photo: b.photo });
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <section className="pk-section">
+      <div className="pk-card">
+        <div className="pk-profile-photo">
+          <div className="pk-photo">{form.photo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={form.photo} alt="" /> : <Camera size={26} />}</div>
+          <label className="pk-btn small" style={{ position: "relative", overflow: "hidden", display: "inline-flex", alignItems: "center", cursor: "pointer", opacity: busy ? 0.6 : 1 }}>
+            {busy ? "Subiendo…" : form.photo ? "Cambiar foto" : "Subir foto"}
+            <input type="file" accept="image/*" disabled={busy} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0, cursor: "pointer", fontSize: 0 }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setBusy(true); setError("");
+                try { const up = await uploadPhoto(file, "/api/barber/upload"); setForm((f) => ({ ...f, photoId: up.id, photo: up.url })); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo subir."); }
+                setBusy(false);
+                e.target.value = "";
+              }} />
+          </label>
+        </div>
+        <p className="pk-hint">Ideal: foto recortada (PNG sin fondo), de la cintura hacia arriba. Es la que ven tus clientes al reservar y en su tarjeta.</p>
+        <label>Nombre<input value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label>Especialidad<input value={form.specialty} maxLength={60} onChange={(e) => setForm({ ...form, specialty: e.target.value })} placeholder="Ej: Fades y barba" /></label>
+        <label>Sobre mí<textarea className="pk-textarea" rows={3} value={form.bio} maxLength={280} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Ej: 8 años de experiencia, especialista en degradados" /></label>
+        {error && <p className="pk-error">{error}</p>}
+        <button type="button" className="pk-btn wide" disabled={busy} onClick={() => { act({ action: "saveProfile", name: form.name, specialty: form.specialty, bio: form.bio, photoId: form.photoId }, "Perfil guardado").catch((e) => setError(e instanceof Error ? e.message : "No se pudo guardar.")); }}>Guardar perfil</button>
+      </div>
+      <h3 className="pk-sub">Cambiar mi contraseña</h3>
+      <div className="pk-card">
+        <label>Nueva contraseña<input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mínimo 6 caracteres" /></label>
+        <button type="button" className="pk-btn" disabled={password.length < 6} onClick={() => { act({ action: "setPassword", password }, "Contraseña cambiada").catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); setPassword(""); }}>Guardar</button>
+      </div>
+      <p className="pk-hint">Tu página de reservas: <a href={`/${data.shopSlug}`} target="_blank" rel="noopener noreferrer">/{data.shopSlug}</a></p>
+    </section>
   );
 }

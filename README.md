@@ -1,33 +1,39 @@
-# Barber Mafia
+# Barber Mafia · plataforma para barberías (multi-tenant)
 
-Página de reservas de una sola barbería (Los Ángeles, Chile). Next.js + Postgres (Supabase propio).
+Cada barbería crea su cuenta, tiene su propia página de reservas (`/<slug>`), sus barberos, servicios, horarios, reservas y ajustes, aislados por `shop_id`. 3 días de prueba gratis y después un plan pagado con Mercado Pago Suscripciones. La barbería original (Barber Mafia, `/barber-mafia`) es la tienda de demostración, exenta de pago. Next.js 16 + Postgres (Supabase).
 
-- `/` portada con botón **Agendar cita**
-- `/reservar` reserva en 4 pasos: barbero → servicio → día y hora → revisar → ¡Listo! (con “Enviar mi cita por WhatsApp”)
-- `/admin` panel del dueño (código por correo o contraseña)
-- `/barbero` portal de cada barbero (correo + contraseña que crea el dueño)
-
-## Variables de entorno
-- `DATABASE_URL` Postgres (pooler de Supabase)
-- `SESSION_SECRET` texto largo al azar para firmar sesiones
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (opcional) para enviar el código de ingreso. Sin SMTP, la primera visita a `/admin` crea la contraseña del dueño.
+## Rutas
+- `/` landing del producto con **Prueba 3 días gratis** → `/registro`
+- `/registro` alta de barbería (nombre, correo, contraseña) → panel
+- `/<slug>` página de la barbería · `/<slug>/reservar` reserva en 4 pasos (barbero → servicio → día y hora → revisar → ¡Listo!)
+- `/reservar` (dirección antigua y enlaces del bot ya enviados) → redirige a `/barber-mafia/reservar` con los mismos parámetros
+- `/admin` panel del dueño: ingreso con correo + contraseña o código por correo; pestañas Reservas, Barberos, Servicios, Barbería y **Plan y pago**
+- `/barbero` app del barbero (también dentro del APK): su agenda, **Confirmar cita**, su horario (días, horas, descansos, días libres) y **Mi perfil** (foto, nombre, especialidad, info)
+- `/super` super-admin de la plataforma (correo `SUPER_ADMIN_EMAIL`, por defecto cristian.chavarria26@gmail.com): todas las barberías, estado, prueba, pagos, MRR; cambiar estado, extender prueba, registrar transferencia; volver a copiar la barbería demo desde la app anterior
 
 ## Base de datos
-`DATABASE_URL=... node scripts/setup-db.mjs` crea las tablas `bm_*` y, si están vacías, los 5 barberos y 5 servicios de ejemplo con sus fotos.
-Las reservas no se pueden superponer: la base de datos lo impide (restricción de exclusión por barbero y día).
+Todo vive en el esquema Postgres **`bm_saas`** (cada conexión usa `search_path = bm_saas`); la app anterior de una sola barbería (`public.bm_*`) queda intacta. En el primer arranque `src/lib/schema.ts` crea las tablas y copia la barbería anterior como tienda 1 (`barber-mafia`, exenta), con los mismos ids (las tarjetas `/api/card/<código>` siguen sirviendo). Las filas nuevas parten en id 100000. Tablas: `bm_shops`, `bm_barbers`, `bm_services`, `bm_blocks`, `bm_bookings`, `bm_images`, `bm_codes`, `bm_wa_chats`, `bm_wa_events`, `bm_subscriptions`, `bm_payments`, `bm_barber_devices`.
 
-## WhatsApp automático (Cloud API)
+Antes de reemplazar la app anterior en producción: `/super` › "Copiar ahora" trae a la tienda 1 lo que la app anterior tenga en ese momento (reservas nuevas, cambios de barberos/servicios/datos).
 
-Webhook: `https://barber-mafia.vercel.app/api/whatsapp` (GET = verificación de Meta, POST = mensajes, firmado con `X-Hub-Signature-256`).
+## Cobro (igual que BarberPro)
+`src/lib/plans.ts` (Mensual $29.990 · Semestral $89.990 · Anual $129.990 CLP, prueba 3 días), `src/lib/billing-rules.ts` (reglas puras), `src/lib/billing.ts` (suscripción sin plan, `external_reference` `bm-shop-<id>-…`, frecuencia 1/6/12 meses). El estado (`trial`/`active`/`suspended`) se revisa en cada visita (máx. 1 vez por minuto por servidor), al volver del checkout (`/admin?pago=mp`), por webhook `POST /api/mp/webhook` y por cron diario `/api/billing/cron` (solo producción, `CRON_SECRET`). Suspendida = página "no disponible", reservas 403, app del barbero solo lectura.
 
-Variables (Vercel): `WA_TOKEN` (token permanente del usuario del sistema), `WA_PHONE_NUMBER_ID`, `WA_APP_SECRET` (secreto de la app, para la firma), `WA_VERIFY_TOKEN` (ya creado; se ve en Admin › Barbería). Sin `WA_TOKEN`/`WA_PHONE_NUMBER_ID` el bot no envía nada; sin `WA_APP_SECRET` rechaza todos los POST.
+## Confirmación al cliente
+Al tocar **Confirmar cita** (barbero o dueño), el cliente recibe por el bot de WhatsApp (Cloud API) el texto "Listo *Nombre*, tu reserva quedó agendada… ✅ *Confirmado* por …" y la tarjeta `/api/card/<código>.png`, si el bot está configurado y el cliente escribió en las últimas 24 h (fuera de esa ventana WhatsApp exige plantillas). Si no, la app muestra **Enviar confirmación al cliente** (hoja de compartir con la imagen, o wa.me) con el mismo texto y la tarjeta. Por ahora el número del bot de la plataforma atiende a todas las barberías (`bm_shops.wa_phone_number_id` queda para el número propio de cada una).
 
-Flujo:
-1. El cliente escribe cualquier cosa → saludo con 3 botones de respuesta (*Agendar cita*, *Ver ubicaciones*, *Necesito ayuda*). La API no permite mezclar un botón de enlace con botones de respuesta fuera de plantillas, así que se eligió la burbuja con 3 botones (igual al video); al tocar *Agendar cita* llega un mensaje con botón de enlace a `/reservar?tel=+56…&nombre=…` (la reserva queda con ese WhatsApp).
-2. *Ver ubicaciones* → dirección + enlace de Google Maps. *Necesito ayuda* → aviso al cliente, correo al dueño, bot en pausa 2 h en ese chat.
-3. Reserva cuyo teléfono coincide con un chat → "Listo <Nombre>, tu reserva quedó agendada…" + botón *✅ Confirmado* (id `bm_confirm:<código>`).
-4. *✅ Confirmado* (solo desde el número de la reserva) → `bm_bookings.wa_confirmed_at` + imagen `/api/card/<código>.png` con texto.
+## App Android de barberos (`mobile/`)
+Capacitor 7, igual que la de BarberPro: abre `/barbero?app=1` en un marco (sesión por token Bearer), avisos de reservas nuevas (cada minuto con la app abierta, ~15 min en segundo plano), push con Firebase si el repo tiene el secreto `GOOGLE_SERVICES_JSON` (app `cl.barbermafia.barberos`) y Vercel `FIREBASE_SERVICE_ACCOUNT`. GitHub Actions `android-barberos.yml` genera el APK de depuración (artefacto `BarberMafia-Barberos-APK`); `workflow_dispatch` acepta `server_url`.
 
-Solo se envía dentro de la ventana de 24 h (último mensaje del cliente); fuera de ella se omite y queda en `bm_wa_events` (sin plantillas por ahora).
+## Variables de entorno
+`DATABASE_URL`, `SESSION_SECRET`, `SITE_URL`, `SMTP_*`, `MAIL_FROM` (opcional), `MP_ACCESS_TOKEN`, `MP_WEBHOOK_SECRET` (opcional), `CRON_SECRET`, `SUPER_ADMIN_EMAIL` (opcional), `WA_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_APP_SECRET`, `WA_VERIFY_TOKEN`, `FIREBASE_SERVICE_ACCOUNT` (opcional).
 
-Prueba local: `scripts/whatsapp-test/mock_graph.py` (Graph falso) + `test_bot.py` contra `next start` con `WA_GRAPH_BASE=http://127.0.0.1:3999`.
+## Pruebas
+- `npm run build && npm run test:local`: Postgres local (PGlite) sembrado como la producción actual, Graph API falso, `next start` y luego `scripts/test/isolation-test.mjs` (aislamiento A↔B de dueños, barberos y API pública; confirmación con envío por WhatsApp; cobro; super-admin; suspensión) + `scripts/whatsapp-test/test_bot.py` (bot).
+- Contra un despliegue: `BASE=https://… node scripts/test/isolation-test.mjs` (crea dos barberías de prueba y las borra al final).
+
+## Despliegue
+Solo por `tools/deploy.py` (fuera del repo): crea un despliegue **preview**; producción únicamente con `--prod`.
+
+## WhatsApp (Cloud API)
+Webhook `https://<sitio>/api/whatsapp` (GET verificación, POST mensajes firmados con `X-Hub-Signature-256`). El saludo del bot y "Agendar cita" usan la barbería del último cliente que reservó desde ese número (por defecto la demo). Prueba local: `scripts/whatsapp-test/`.

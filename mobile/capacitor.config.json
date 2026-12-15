@@ -1,0 +1,33 @@
+{
+  "appId": "cl.barbermafia.barberos",
+  "appName": "Barber Mafia",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "*"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#ff6a13"
+    },
+    "BackgroundRunner": {
+      "label": "cl.barbermafia.barberos.check",
+      "src": "runners/check.js",
+      "event": "checkBookings",
+      "repeat": true,
+      "interval": 15,
+      "autoStart": true
+    },
+    "PushNotifications": {
+      "presentationOptions": []
+    },
+    "BarberMafia": {
+      "serverUrl": "https://barber-mafia.vercel.app"
+    }
+  }
+}

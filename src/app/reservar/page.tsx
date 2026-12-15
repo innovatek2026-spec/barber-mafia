@@ -1,14 +1,12 @@
-import type { Metadata } from "next";
-import Booking from "@/components/booking";
-import { loadPublic } from "@/lib/site";
+import { redirect } from "next/navigation";
+import { DEMO_SLUG } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Reserva tu hora" };
 
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-
-export default async function ReservePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const query = await searchParams;
-  const data = await loadPublic();
-  return <Booking {...data} preset={{ barberId: Number(one(query.barbero)) || 0, serviceId: Number(one(query.servicio)) || 0, phone: one(query.tel).slice(0, 30), name: one(query.nombre).slice(0, 100) }} />;
+// The old single-shop address (/reservar, also in WhatsApp bot links already sent) now opens the demo shop.
+export default async function LegacyReserve({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) if (typeof value === "string") query.set(key, value);
+  const rest = query.toString();
+  redirect(`/${DEMO_SLUG}/reservar${rest ? `?${rest}` : ""}`);
 }

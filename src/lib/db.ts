@@ -14,11 +14,30 @@ function sslFor(url: string) {
   return { rejectUnauthorized: false };
 }
 
+/**
+ * Supabase's pooler in SESSION mode (port 5432) gives each client its own server connection and queues
+ * new clients when its small pool is full: with many serverless instances that means multi-second waits.
+ * Its TRANSACTION mode (port 6543, same host and credentials) shares connections per transaction, which is
+ * what serverless needs and what this code is written for (see above). DB_POOL_MODE=session keeps 5432.
+ */
+export function connectionUrl(raw: string) {
+  let url = raw.replace(/[?&]sslmode=disable/, "");
+  if (process.env.DB_POOL_MODE !== "session") url = url.replace(/(@[^/]*\.pooler\.supabase\.com):5432\//, "$1:6543/");
+  return url;
+}
+export function poolMode(raw = process.env.DATABASE_URL ?? "") {
+  const url = connectionUrl(raw);
+  if (/pooler\.supabase\.com:6543\//.test(url)) return "supabase-transaction";
+  if (/pooler\.supabase\.com:5432\//.test(url)) return "supabase-session";
+  if (/@(127\.0\.0\.1|localhost)[:/]/.test(url)) return "local";
+  return "direct";
+}
+
 export function pool() {
   if (!globalPool.bmPool) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("Falta DATABASE_URL");
-    globalPool.bmPool = new Pool({ connectionString: url.replace(/[?&]sslmode=disable/, ""), ssl: sslFor(url), max: 4, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 15_000 });
+    globalPool.bmPool = new Pool({ connectionString: connectionUrl(url), ssl: sslFor(url), max: 3, idleTimeoutMillis: 5_000, connectionTimeoutMillis: 15_000, allowExitOnIdle: true });
   }
   return globalPool.bmPool;
 }

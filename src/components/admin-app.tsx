@@ -218,7 +218,7 @@ function BookingsTab({ data, past, setPast, act, onConfirm, fallbackFor }: { dat
         </select>
         <label className="pk-inline"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Ver canceladas</label>
       </div>
-      <BookingList bookings={list} showBarber address={data.settings.address || data.settings.city} onConfirm={onConfirm} fallbackFor={fallbackFor} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
+      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} fallbackFor={fallbackFor} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
     </section>

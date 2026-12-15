@@ -115,7 +115,7 @@ export default async function ShopHome({ params }: Params) {
       <section className="lp-section lp-visit">
         <h2 className="mf-display lp-h2">VISÍTANOS</h2>
         <ul>
-          {(settings.address || settings.city) && <li><MapPin size={18} /> <span>{[settings.address, settings.city].filter(Boolean).join(", ")}</span></li>}
+          {(settings.address || settings.city) && <li><MapPin size={18} /> <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([settings.address, settings.city].filter(Boolean).join(", "))}`} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>{[settings.address, settings.city].filter(Boolean).join(", ")}</a></li>}
           {hours && <li><Clock size={18} /> <span>{hours}</span></li>}
           {help && <li><WhatsAppIcon size={18} /> <a href={help} target="_blank" rel="noopener noreferrer">{settings.whatsapp}</a></li>}
           {settings.instagram && <li><AtSign size={18} /> <a href={`https://instagram.com/${settings.instagram}`} target="_blank" rel="noopener noreferrer">@{settings.instagram}</a></li>}

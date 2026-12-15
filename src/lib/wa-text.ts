@@ -36,8 +36,12 @@ export function bookingText(b: BookingTextInput, today?: string) {
 }
 
 /** What the client gets when the barber confirms the booking (then the card image). */
+export const mapsUrl = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`;
+
 export function barberConfirmText(b: BookingTextInput, today?: string) {
-  return [...listoLines(b, today), "", `✅ *Confirmado* por ${firstName(b.barber) || "tu barbero"}. ¡Te esperamos!`].join("\n");
+  const lines = [...listoLines(b, today)];
+  if (b.address) lines.push(`🗺️ Cómo llegar: ${mapsUrl(b.address)}`);
+  return [...lines, "", `✅ *Confirmado* por ${firstName(b.barber) || "tu barbero"}. ¡Te esperamos!`].join("\n");
 }
 
 export const confirmedCaption = (name: string) =>

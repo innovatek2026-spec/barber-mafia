@@ -229,7 +229,7 @@ async function bookingRow(bookingId: number, shopId?: number) {
     `select shop_id, client_name, client_phone, barber_name, service_name, to_char(day,'YYYY-MM-DD') as day, start_min, code, status from bm_bookings where id = $1 ${shopId !== undefined ? "and shop_id = $2" : ""}`, params);
   return b ?? null;
 }
-const textInput = (b: BookingRow, s: { address: string; city: string }) => ({ name: String(b.client_name), date: String(b.day), time: toTime(Number(b.start_min)), service: String(b.service_name), barber: String(b.barber_name), address: s.address || s.city });
+const textInput = (b: BookingRow, s: { address: string; city: string }) => ({ name: String(b.client_name), date: String(b.day), time: toTime(Number(b.start_min)), service: String(b.service_name), barber: String(b.barber_name), address: place(s) });
 
 /** Called after a booking is saved. Does nothing unless the bot is on, configured, and the client wrote in the last 24 h. */
 export async function notifyBookingCreated(bookingId: number) {

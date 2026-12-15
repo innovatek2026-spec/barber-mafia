@@ -240,8 +240,15 @@ async function main() {
 
   console.log("— billing");
   {
-    const r = await A.owner.post("/api/admin", { action: "checkout", plan: "mensual", payerEmail: "comprador@example.com" });
-    check("checkout answers (Mercado Pago link, or 'pagos no configurados' when MP is off)", (r.status === 200 && /^https:\/\/(www\.)?mercadopago\./.test(r.data?.url || "")) || r.status === 503, r.data);
+    // MP_TEST_PAYER: a real Mercado Pago Chile account email (the pending checkout is cancelled when the test shop is deleted).
+    const payer = process.env.MP_TEST_PAYER || "comprador@example.com";
+    const r = await A.owner.post("/api/admin", { action: "checkout", plan: "mensual", payerEmail: payer });
+    check("checkout answers (Mercado Pago link; 'pagos no configurados' when MP is off; 'correo rechazado' for a fake payer)",
+      (r.status === 200 && /^https:\/\/(www\.)?mercadopago\./.test(r.data?.url || "")) || r.status === 503 || (!process.env.MP_TEST_PAYER && r.status === 400 && /rechazó ese correo/.test(r.data?.error || "")), r.data);
+    if (r.status === 200) {
+      const billing = (await A.owner.get("/api/admin")).data.billing;
+      check("pending Mercado Pago subscription recorded for shop A", billing.mp?.status === "pending" && billing.mp.plan === "mensual", billing.mp);
+    }
     if (r.status === 200) console.log(`    MP checkout created: ${r.data.url.split("?")[0]}…`);
     const bad = await A.owner.post("/api/admin", { action: "checkout", plan: "gratis", payerEmail: "comprador@example.com" });
     check("checkout refuses an unknown plan", bad.status === 400 || bad.status === 503, bad.data);

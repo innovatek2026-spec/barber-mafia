@@ -179,6 +179,7 @@ export async function startCheckout(shopId: number, shopName: string, planInput:
     });
   } catch (error) {
     console.error("Mercado Pago checkout error:", error instanceof Error ? error.message : error);
+    if (error instanceof mp.MpError && error.status === 400) return fail("Mercado Pago rechazó ese correo. Escribe el correo de tu cuenta de Mercado Pago Chile.", 400);
     return fail("Mercado Pago no respondió. Inténtalo de nuevo en un momento.", 502);
   }
   if (!created.id || !created.init_point) return fail("Mercado Pago no entregó el enlace de pago. Inténtalo de nuevo.", 502);

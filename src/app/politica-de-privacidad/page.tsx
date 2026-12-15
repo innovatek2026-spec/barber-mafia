@@ -25,7 +25,7 @@ export default function PrivacyPage() {
     >
       <Section title="1. Quién es responsable">
         <p>El responsable de {P} es <strong>{LEGAL.ownerName}</strong>, con domicilio en {LEGAL.city}. Contacto para todo lo relacionado con tus datos: <Mail />.</p>
-        <p><strong>Dos papeles distintos.</strong> Los datos de las cuentas de la plataforma (dueños de barberías y barberos) los trata {P} para prestar su servicio. Los datos de los <strong>clientes de cada barbería</strong> (reservas, conversaciones de WhatsApp con la barbería) se recogen en la página o el WhatsApp de esa barbería y {P} los guarda y procesa <strong>por cuenta de esa barbería</strong>, que decide cómo atiende y contacta a sus clientes. Cada barbería solo ve los datos de sus propios clientes: las barberías están separadas entre sí.</p>
+        <p><strong>Dos papeles distintos.</strong> Los datos de las cuentas de la plataforma (dueños de barberías y barberos) los trata {P} para prestar su servicio. Los datos de los <strong>clientes de cada barbería</strong> (sus reservas) se recogen en la página de esa barbería y {P} los guarda y procesa <strong>por cuenta de esa barbería</strong>, que decide cómo atiende y contacta a sus clientes. Cada barbería solo ve los datos de sus propios clientes: las barberías están separadas entre sí.</p>
       </Section>
 
       <Section title="2. Qué datos tratamos">
@@ -36,10 +36,9 @@ export default function PrivacyPage() {
           <li>Un código aleatorio de la reserva, con el que se genera la tarjeta (imagen) de tu cita y con el que puedes deshacerla en los primeros minutos.</li>
           <li>Para que no tengas que escribirlos de nuevo, tu nombre, WhatsApp y correo quedan guardados <strong>en tu propio teléfono</strong> (ver la <Link href="/politica-de-cookies">Política de cookies</Link>).</li>
         </ul>
-        <h3>Si escribes al WhatsApp de una barbería que usa nuestro asistente</h3>
+        <h3>Mensajes de WhatsApp</h3>
         <ul>
-          <li>Tu número de WhatsApp, el nombre de tu perfil, la fecha de tu último mensaje y el estado de la conversación (por ejemplo, si pediste hablar con una persona).</li>
-          <li>Un registro técnico de los mensajes enviados y recibidos (tipo de mensaje, identificador y fecha) para que el asistente funcione y para resolver problemas.</li>
+          <li>{P} <strong>no envía ni recibe mensajes de WhatsApp</strong> y no lee tus conversaciones. Cuando el barbero confirma tu cita, su app abre <strong>su propio WhatsApp</strong> con el mensaje listo y es él quien lo envía; si escribes al WhatsApp de la barbería, esa conversación queda entre tú y la barbería.</li>
         </ul>
         <h3>Si tienes una barbería (dueño)</h3>
         <ul>
@@ -49,7 +48,7 @@ export default function PrivacyPage() {
         </ul>
         <h3>Si eres barbero de una barbería</h3>
         <ul>
-          <li>Nombre, especialidad, foto, correo, contraseña (como huella cifrada), horario, días libres y descansos.</li>
+          <li>Nombre, especialidad, foto, correo, WhatsApp (opcional), contraseña (como huella cifrada), horario, días libres y descansos.</li>
           <li>Si usas la app y aceptas las notificaciones, el identificador de tu dispositivo para enviarte avisos push de reservas nuevas (Firebase Cloud Messaging).</li>
         </ul>
         <h3>Datos técnicos</h3>
@@ -62,7 +61,7 @@ export default function PrivacyPage() {
       <Section title="3. Para qué los usamos">
         <ul>
           <li>Registrar y gestionar reservas, y mostrar la disponibilidad de cada barbero sin choques de horario.</li>
-          <li>Confirmar tu cita por WhatsApp: el asistente de la barbería te escribe dentro de la conversación que tú iniciaste, o el barbero te envía la confirmación desde su propio WhatsApp, con la tarjeta de tu cita y cómo llegar.</li>
+          <li>Que la barbería pueda confirmarte la cita por WhatsApp: la app del barbero prepara el mensaje (con la tarjeta de tu cita y cómo llegar) y él lo envía desde su propio WhatsApp. {P} no envía esos mensajes.</li>
           <li>Avisar al barbero de cada reserva nueva con una notificación push en su app.</li>
           <li>Enviar códigos de ingreso y avisos de la cuenta por correo.</li>
           <li>Crear y proteger las cuentas de dueños y barberos (códigos de verificación, sesiones, límite de intentos).</li>
@@ -73,7 +72,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="4. Base legal">
-        <p>Tratamos tus datos con tu consentimiento, que entregas al ingresarlos voluntariamente para reservar, escribir a la barbería o crear una cuenta, y en la medida necesaria para prestar el servicio que pediste (Ley N° 19.628). Puedes retirar tu consentimiento cuando quieras escribiéndonos; eso no afecta lo ya realizado y puede impedir que sigamos prestándote el servicio (por ejemplo, mantener una reserva).</p>
+        <p>Tratamos tus datos con tu consentimiento, que entregas al ingresarlos voluntariamente para reservar, o crear una cuenta, y en la medida necesaria para prestar el servicio que pediste (Ley N° 19.628). Puedes retirar tu consentimiento cuando quieras escribiéndonos; eso no afecta lo ya realizado y puede impedir que sigamos prestándote el servicio (por ejemplo, mantener una reserva).</p>
       </Section>
 
       <Section title="5. Con quién los compartimos">
@@ -84,7 +83,6 @@ export default function PrivacyPage() {
             <tbody>
               <tr><td>Vercel Inc.</td><td>Alojamiento (hosting) de la página y del servidor.</td></tr>
               <tr><td>Supabase</td><td>Base de datos PostgreSQL donde se guardan las reservas, cuentas, fotos y demás información.</td></tr>
-              <tr><td>Meta (WhatsApp Business)</td><td>Mensajes del asistente de WhatsApp de la barbería y confirmaciones de citas.</td></tr>
               <tr><td>Google (Firebase Cloud Messaging)</td><td>Notificaciones push de reservas nuevas a la app de los barberos.</td></tr>
               <tr><td>Google (Gmail)</td><td>Envío de correos: códigos de verificación y avisos de la cuenta.</td></tr>
               <tr><td>Mercado Pago</td><td>Pago de las suscripciones de las barberías.</td></tr>
@@ -97,7 +95,7 @@ export default function PrivacyPage() {
 
       <Section title="6. Cuánto tiempo los guardamos">
         <ul>
-          <li>Datos de reservas y conversaciones de WhatsApp: mientras la barbería siga en la plataforma, o hasta que pidas su eliminación (o la barbería los elimine). Si una barbería se elimina de la plataforma, se eliminan con ella los datos de sus clientes.</li>
+          <li>Datos de reservas: mientras la barbería siga en la plataforma, o hasta que pidas su eliminación (o la barbería los elimine). Si una barbería se elimina de la plataforma, se eliminan con ella los datos de sus clientes.</li>
           <li>Cuentas de dueños y barberos: mientras la cuenta exista. Al eliminarla, borramos sus datos, salvo lo que debamos conservar por ley (por ejemplo, registros de pagos con fines contables o tributarios).</li>
           <li>Códigos de verificación: vencen en minutos. Sesiones: 30 días, o hasta que cierres sesión.</li>
         </ul>

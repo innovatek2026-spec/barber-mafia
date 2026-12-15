@@ -1,5 +1,6 @@
 // The WhatsApp texts, shared by the bot (server) and the "Enviar confirmación al cliente" share flow
 // (browser), so the client reads exactly the same words either way. Pure functions only.
+import { waMeLink } from "./phone";
 import { addDays, longDate, todayInChile } from "./time";
 
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
@@ -46,3 +47,8 @@ export function barberConfirmText(b: BookingTextInput, today?: string) {
 
 export const confirmedCaption = (name: string) =>
   `¡Perfecto, *${firstName(cleanName(name)) || "👋"}*! Tu reserva quedó confirmada. Te esperamos 💈\nSi necesitas moverla o cancelarla, escríbenos por aquí.`;
+
+/** The barber's "Confirmar" link: his own WhatsApp opens the client's chat with the confirmation text and the card link. */
+export function confirmWaLink(clientPhone: string, message: string, cardUrl: string) {
+  return waMeLink(clientPhone, cardUrl ? `${message}\n\n${cardUrl}` : message);
+}

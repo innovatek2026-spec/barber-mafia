@@ -3,7 +3,7 @@ import { clearSession } from "@/lib/auth";
 import { cleanSchedule, getBarbers, getBlocks, getBookings, getServices } from "@/lib/data";
 import { q, tx } from "@/lib/db";
 import { ownerContext } from "@/lib/guard";
-import { fail, int, ok, text, toMobile } from "@/lib/http";
+import { fail, int, ok, text, toChileMobile } from "@/lib/http";
 import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { mailReady } from "@/lib/mail";
 import { cancelPreapproval, mpReady } from "@/lib/mercadopago";
@@ -12,7 +12,7 @@ import { hashPassword } from "@/lib/passwords";
 import { superEmail } from "@/lib/platform";
 import { confirmBooking } from "@/lib/confirm";
 import { addDays, todayInChile } from "@/lib/time";
-import { DEFAULT_GREETING, waStatus } from "@/lib/whatsapp";
+import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +38,8 @@ export async function GET(request: Request) {
     getServices(shopId),
     getBlocks(shopId, today, addDays(today, 400)),
     getBookings(shopId, past ? addDays(today, -60) : today, past ? addDays(today, -1) : addDays(today, 120)),
-    waStatus(shopId).catch((error) => { console.error("wa status failed", error); return null; }),
+    // The central bot's settings only exist when it is switched on (off on the SaaS).
+    waBotEnabled() ? waStatus(shopId).catch((error) => { console.error("wa status failed", error); return null; }) : Promise.resolve(null),
     billingInfo(shopId),
   ]);
   const { ownerEmail, ...settings } = ctx.shop;
@@ -64,8 +65,9 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
     case "saveSettings": {
       const shopName = text(body.shopName, 60);
       if (shopName.length < 2) return "Escribe el nombre de la barbería.";
-      const whatsapp = text(body.whatsapp, 30) ? toMobile(text(body.whatsapp, 30)) : "";
-      if (whatsapp === null) return "Revisa el número de WhatsApp (ej: +56 9 4426 8291).";
+      // The shop's own WhatsApp (required): the page's WhatsApp buttons open it.
+      const whatsapp = toChileMobile(text(body.whatsapp, 30));
+      if (!whatsapp) return text(body.whatsapp, 30) ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291).";
       const ownerEmail = text(body.ownerEmail, 160).toLowerCase();
       if (!isEmail(ownerEmail)) return "Revisa el correo del dueño.";
       if (ownerEmail !== shop.ownerEmail.toLowerCase() && ownerEmail === superEmail()) return "Ese correo no está disponible.";
@@ -100,18 +102,21 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       if (email && !isEmail(email)) return "Revisa el correo del barbero.";
       const password = text(body.password, 200);
       if (password && password.length < 6) return "La contraseña del barbero debe tener al menos 6 caracteres.";
+      const phoneRaw = text(body.phone, 30);
+      const phone = phoneRaw ? toChileMobile(phoneRaw) : "";
+      if (phone === null) return "Revisa el WhatsApp del barbero: debe ser un celular chileno (ej: +56 9 1234 5678).";
       const photoId = await ownImage(shopId, body.photoId);
       const schedule = JSON.stringify(cleanSchedule(body.schedule));
       try {
         if (id) {
-          const rows = await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4, active=$5, schedule=$6, email=nullif($7,'') where id=$8 and shop_id=$9 and not deleted returning id",
-            [name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, id, shopId]);
+          const rows = await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4, active=$5, schedule=$6, email=nullif($7,''), phone=$10 where id=$8 and shop_id=$9 and not deleted returning id",
+            [name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, id, shopId, phone]);
           if (!rows.length) return "Ese barbero no existe.";
           if (password) await q("update bm_barbers set password_hash=$1 where id=$2 and shop_id=$3", [hashPassword(password), id, shopId]);
           if (!email) await q("update bm_barbers set password_hash=null where id=$1 and shop_id=$2", [id, shopId]);
         } else {
-          await q("insert into bm_barbers (shop_id, name, specialty, bio, photo_id, active, schedule, email, password_hash, sort) values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,(select coalesce(max(sort),0)+1 from bm_barbers where shop_id=$1))",
-            [shopId, name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null]);
+          await q("insert into bm_barbers (shop_id, name, specialty, bio, photo_id, active, schedule, email, password_hash, phone, sort) values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,$10,(select coalesce(max(sort),0)+1 from bm_barbers where shop_id=$1))",
+            [shopId, name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null, phone]);
         }
       } catch (error) {
         if ((error as { code?: string }).code === "23505") return "Ese correo ya lo usa otro barbero.";

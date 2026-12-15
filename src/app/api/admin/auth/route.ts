@@ -1,7 +1,7 @@
 import { clearSession, readSession, setSession } from "@/lib/auth";
 import { startTrial } from "@/lib/billing";
 import { q, tx } from "@/lib/db";
-import { fail, ok, text } from "@/lib/http";
+import { fail, ok, text, toChileMobile } from "@/lib/http";
 import { mailReady } from "@/lib/mail";
 import { checkOwnerCode, isEmail, maskEmail, sendOwnerCode } from "@/lib/owner";
 import { checkPassword, hashPassword } from "@/lib/passwords";
@@ -68,6 +68,8 @@ export async function POST(request: Request) {
       const password = text(body.password, 200);
       if (shopName.length < 3) return fail("Escribe el nombre de tu barbería.");
       if (!isEmail(email)) return fail("Revisa tu correo.");
+      const whatsapp = toChileMobile(text(body.whatsapp, 30));
+      if (!whatsapp) return fail(text(body.whatsapp, 30) ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291).");
       if (password.length < 8) return fail("La contraseña debe tener al menos 8 caracteres.");
       if (body.accept !== true) return fail("Acepta los términos para continuar.");
       if (email === superEmail()) return fail("Ese correo ya tiene una barbería. Ingresa con él.", 409);
@@ -76,8 +78,8 @@ export async function POST(request: Request) {
       try {
         const shopId = await tx(async (client) => {
           const { rows } = await client.query(
-            "insert into bm_shops (slug, shop_name, city, owner_email, owner_password, plan_status, tagline) values ($1,$2,$3,$4,$5,'trial',$6) returning id",
-            [slug, shopName, text(body.city, 60), email, hashPassword(password), "Agenda tu hora en línea"],
+            "insert into bm_shops (slug, shop_name, city, owner_email, owner_password, plan_status, tagline, whatsapp) values ($1,$2,$3,$4,$5,'trial',$6,$7) returning id",
+            [slug, shopName, text(body.city, 60), email, hashPassword(password), "Agenda tu hora en línea", whatsapp],
           );
           const id = Number(rows[0].id);
           await startTrial(client, id);

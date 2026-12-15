@@ -4,7 +4,7 @@
 // Browsers only allow the share sheet right after a tap, so fetch the image ahead with preloadCard().
 
 export const cardPath = (code: string) => `/api/card/${code}.png`;
-export const cardUrl = (code: string) => `${window.location.origin}${cardPath(code)}`;
+export const cardUrl = (code: string) => `${typeof window !== "undefined" ? window.location.origin : ""}${cardPath(code)}`;
 
 const files = new Map<string, Promise<File | null>>();
 export function preloadCard(code: string) {

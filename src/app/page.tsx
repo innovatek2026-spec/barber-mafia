@@ -23,7 +23,7 @@ async function demoFaces() {
 const FEATURES = [
   { icon: CalendarCheck, title: "Reservas 24/7 en 4 pasos", text: "Tus clientes eligen barbero, servicio, día y hora desde el celular. Sin choques de horario: el sistema no permite dos citas a la vez." },
   { icon: Smartphone, title: "App para cada barbero", text: "Cada barbero entra a su app Android: ve su agenda, confirma citas, cambia su foto, su horario, sus días libres y sus descansos." },
-  { icon: WhatsAppIcon, title: "Confirmación por WhatsApp", text: "Cuando el barbero confirma, el cliente recibe «Listo… ✅ Confirmado» con la tarjeta de su cita, igual que en el bot." },
+  { icon: WhatsAppIcon, title: "Confirma por WhatsApp con un toque", text: "Confirma por WhatsApp con un toque desde la app del barbero: se abre el chat del cliente con «Listo… ✅ Confirmado», cómo llegar y la tarjeta de su cita, listo para enviar desde su propio WhatsApp." },
   { icon: LayoutDashboard, title: "Panel del dueño", text: "Barberos, servicios con foto, precios, horarios, cierres y todas las reservas de tu local en un solo lugar." },
   { icon: Link2, title: "Tu propia página", text: "Una página con tu nombre (tu-barberia) lista para compartir en Instagram, WhatsApp y Google." },
   { icon: BellRing, title: "Avisos de reservas nuevas", text: "El barbero recibe un aviso en su teléfono cada vez que alguien reserva con él." },
@@ -46,7 +46,7 @@ export default async function Landing() {
         <div className="sx-hero-text">
           <p className="sx-kicker">AGENDA ONLINE PARA BARBERÍAS</p>
           <h1 className="sx-title"><span>TU BARBERÍA,</span><em>SIEMPRE AGENDADA</em></h1>
-          <p className="sx-lead">Reservas en línea, una app para cada barbero y confirmaciones por WhatsApp con la tarjeta de la cita. Todo con el estilo de tu local.</p>
+          <p className="sx-lead">Reservas en línea, una app para cada barbero y confirmación por WhatsApp con un toque desde la app del barbero, con la tarjeta de la cita. Todo con el estilo de tu local.</p>
           <div className="sx-actions">
             <Link href="/registro" className="sx-cta"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
             <Link href={`/${DEMO_SLUG}`} className="sx-ghost">Ver barbería de ejemplo</Link>
@@ -96,7 +96,7 @@ export default async function Landing() {
               <ul>
                 <li><Check size={16} /> Barberos y reservas ilimitadas</li>
                 <li><Check size={16} /> App Android para barberos</li>
-                <li><Check size={16} /> Confirmación por WhatsApp</li>
+                <li><Check size={16} /> Confirma por WhatsApp con un toque desde la app del barbero</li>
               </ul>
               <Link href="/registro" className="sx-cta small"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span></Link>
             </article>

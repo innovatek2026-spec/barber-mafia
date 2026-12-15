@@ -7,8 +7,8 @@
 //   BASE=http://127.0.0.1:3100 node scripts/test/isolation-test.mjs
 // Optional:
 //   SUPER_EMAIL / SUPER_PASSWORD  owner login of the exempt demo shop → also tests /super and suspension
-//   DATABASE_URL                  (local only) direct DB access → also tests the WhatsApp send of the confirm
-//   WA_SENT                       (local only) path of the mock Graph API log (scripts/whatsapp-test/mock_graph.py)
+//   WA_SENT                       (local only) path of the mock Graph API log (scripts/whatsapp-test/mock_graph.py):
+//                                 checks the platform sends NOTHING through the central bot (WA_BOT_ENABLED off)
 import { readFileSync, existsSync } from "node:fs";
 
 const BASE = (process.env.BASE || "http://127.0.0.1:3100").replace(/\/$/, "");
@@ -54,10 +54,19 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 async function setupShop(tag) {
   const owner = new Client(`owner${tag}`);
   const email = `test-${RUN}-${tag.toLowerCase()}@example.com`;
-  const signup = await owner.post("/api/admin/auth", { action: "signup", shopName: `Test ${tag} ${RUN}`, city: "Prueba", email, password: "clave-segura-123", accept: true });
+  const base = { action: "signup", shopName: `Test ${tag} ${RUN}`, city: "Prueba", email, password: "clave-segura-123", accept: true };
+  let bad = await owner.post("/api/admin/auth", base);
+  check(`${tag}: sign-up without the shop's WhatsApp is refused`, bad.status === 400 && /WhatsApp/.test(bad.data?.error || ""), bad.data);
+  bad = await owner.post("/api/admin/auth", { ...base, whatsapp: "+1 415 555 0100" });
+  check(`${tag}: sign-up with a non-Chilean-mobile WhatsApp is refused`, bad.status === 400 && /celular chileno/.test(bad.data?.error || ""), bad.data);
+  const shopPhone = tag === "A" ? "9 8765 4321" : "56 9 1111-2222";
+  const signup = await owner.post("/api/admin/auth", { ...base, whatsapp: shopPhone });
   check(`${tag}: sign-up creates the shop`, signup.status === 200 && signup.data?.slug, signup.data);
   const slug = signup.data?.slug;
   let admin = await owner.get("/api/admin");
+  const shopWa = tag === "A" ? "+56987654321" : "+56911112222";
+  check(`${tag}: shop WhatsApp saved normalized (${shopWa})`, admin.data?.settings?.whatsapp === shopWa, admin.data?.settings?.whatsapp);
+  check(`${tag}: no central WhatsApp bot settings in the panel`, admin.data?.whatsapp === null, admin.data?.whatsapp);
   check(`${tag}: owner panel loads its own shop`, admin.status === 200 && admin.data.settings.slug === slug, admin.data);
   check(`${tag}: new shop is on a 3-day trial`, admin.data?.billing?.status === "trial" && admin.data.billing.trialDaysLeft >= 2 && admin.data.billing.trialDaysLeft <= 3, admin.data?.billing);
   check(`${tag}: new shop starts with its own default services`, admin.data?.services?.length === 3, admin.data?.services?.length);
@@ -67,12 +76,15 @@ async function setupShop(tag) {
   const up = await owner.req("POST", "/api/admin/upload", form);
   check(`${tag}: owner uploads a photo`, up.status === 200 && up.data?.id, up.data);
   const barberEmail = `barber-${RUN}-${tag.toLowerCase()}@example.com`;
-  const saveBarber = await owner.post("/api/admin", { action: "saveBarber", name: `Barbero ${tag}`, specialty: "Fades", bio: "Bio", photoId: up.data?.id, schedule: allWeek, email: barberEmail, password: "barbero-123", active: true });
+  const badBarber = await owner.post("/api/admin", { action: "saveBarber", name: `Barbero ${tag}`, schedule: allWeek, phone: "12345" });
+  check(`${tag}: barber WhatsApp must be a Chilean mobile`, badBarber.status === 400 && /celular chileno/.test(badBarber.data?.error || ""), badBarber.data);
+  const saveBarber = await owner.post("/api/admin", { action: "saveBarber", name: `Barbero ${tag}`, specialty: "Fades", bio: "Bio", photoId: up.data?.id, schedule: allWeek, email: barberEmail, password: "barbero-123", active: true, phone: "+56 9 4000 000" + (tag === "A" ? "1" : "2") });
   check(`${tag}: owner adds a barber with login`, saveBarber.status === 200, saveBarber.data);
   admin = await owner.get("/api/admin");
   const barber = admin.data.barbers[0];
   const service = admin.data.services[0];
   check(`${tag}: barber saved with own photo`, barber && barber.photoId === up.data?.id, barber);
+  check(`${tag}: barber WhatsApp saved normalized`, barber?.phone === `+5694000000${tag === "A" ? "1" : "2"}`, barber?.phone);
   const block = await owner.post("/api/admin", { action: "addBlock", barberId: barber.id, startDate: chileDate(20), endDate: chileDate(20), reason: `vacaciones ${tag}` });
   check(`${tag}: owner adds a block`, block.status === 200, block.data);
   // public booking
@@ -147,7 +159,7 @@ async function main() {
     check(`${t}: other shop's service untouched`, theirs.data.services.some((s) => s.id === other.service.id && s.name !== "Hackeado"));
     check(`${t}: other shop's booking untouched`, theirs.data.bookings.some((b) => b.id === other.booking.id && b.status === "confirmada" && !b.barberConfirmed));
     check(`${t}: other shop's block untouched`, theirs.data.blocks.some((b) => b.id === other.block?.id));
-    r = await me.owner.post("/api/admin", { action: "saveSettings", shopName: "Nombre Robado", whatsapp: "", ownerEmail: other.email, slotStep: 30, bookingDays: 30 });
+    r = await me.owner.post("/api/admin", { action: "saveSettings", shopName: "Nombre Robado", whatsapp: "+56987654321", ownerEmail: other.email, slotStep: 30, bookingDays: 30 });
     check(`${t}: cannot take the other owner's email`, r.status === 400, r.data);
     r = await me.owner.get("/api/super");
     check(`${t}: shop owner has no access to /api/super`, r.status === 403, r.status);
@@ -208,34 +220,38 @@ async function main() {
     check("barber's new name shows to the owner", (await A.owner.get("/api/admin")).data.barbers.some((b) => b.name === "Barbero A Editado"));
     r = await A.appClient.post("/api/barber", { action: "addBlock", startDate: chileDate(30), reason: "día libre" });
     check("barber adds own day off", r.status === 200, r.data);
-    // Optional: make the client reachable by the WhatsApp bot (local DB only) to test the Cloud API path.
-    let waLocal = false;
-    if (process.env.DATABASE_URL && process.env.WA_SENT) {
-      const pg = (await import("pg")).default;
-      const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: false });
-      await db.connect();
-      await db.query("insert into bm_saas.bm_wa_chats (wa_id, name, last_inbound_at) values ('56922222222', 'Cliente A', now()) on conflict (wa_id) do update set last_inbound_at = now()");
-      await db.end();
-      waLocal = true;
-    }
-    const before = waLocal && existsSync(process.env.WA_SENT) ? readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).length : 0;
+    // The barber's own WhatsApp, edited in his app (the owner set it first).
+    r = await A.appClient.post("/api/barber", { action: "saveProfile", name: "Barbero A Editado", specialty: "Navaja", bio: "Nueva bio", photoId: A.photoId, phone: "9 7777 6666" });
+    check("barber edits own WhatsApp (normalized +569…)", r.status === 200 && (await A.appClient.get("/api/barber")).data.barber.phone === "+56977776666", r.data);
+    r = await A.appClient.post("/api/barber", { action: "saveProfile", name: "Barbero A Editado", phone: "abc" });
+    check("barber's invalid WhatsApp is refused", r.status === 400, r.data);
+    r = await A.appClient.post("/api/barber", { action: "saveProfile", name: "Barbero A Editado", specialty: "Navaja", bio: "Nueva bio", photoId: A.photoId });
+    check("older app without the phone field keeps the saved WhatsApp", r.status === 200 && (await A.appClient.get("/api/barber")).data.barber.phone === "+56977776666", r.data);
+    check("owner sees the barber's WhatsApp", (await A.owner.get("/api/admin")).data.barbers.some((b) => b.phone === "+56977776666"));
+    // The shop's page: WhatsApp buttons use the shop's own number.
+    const page = await anon.get(`/${A.slug}`);
+    check("shop page WhatsApp buttons open the shop's number (wa.me/56987654321)", page.status === 200 && String(page.data).includes("https://wa.me/56987654321?text="), page.status);
+    check("shop page never shows the barber's private number", !String(page.data).includes("56977776666"));
+    const sentBefore = process.env.WA_SENT && existsSync(process.env.WA_SENT) ? readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).length : 0;
     r = await A.appClient.post("/api/barber", { action: "confirmBooking", id: A.booking.id });
     check("barber confirms own booking", r.status === 200 && r.data.ok, r.data);
     check("confirm returns the 'Listo… ✅ Confirmado' text", typeof r.data?.message === "string" && r.data.message.startsWith("Listo *Cliente*") && r.data.message.includes("✅ *Confirmado*"), r.data?.message);
-    if (waLocal) {
+    check("no central bot: nothing sent by the platform (reason own_whatsapp)", r.data?.sent === false && r.data.reason === "own_whatsapp", r.data);
+    const link = String(r.data?.waLink || "");
+    const linkText = link.includes("?text=") ? decodeURIComponent(link.split("?text=")[1]) : "";
+    check("confirm link = wa.me/<client 56922222222>?text=<confirmation + card link>", link.startsWith("https://wa.me/56922222222?text=") && linkText.startsWith(r.data.message) && linkText.endsWith(`/api/card/${A.booking.code}.png`), link.slice(0, 120));
+    if (process.env.WA_SENT) {
       await new Promise((res) => setTimeout(res, 400));
-      const lines = readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).slice(before).map((l) => JSON.parse(l));
-      check("WhatsApp Cloud API: confirmation sent through the bot", r.data.sent === true && r.data.reason === "whatsapp", r.data);
-      check("WhatsApp Cloud API: text message is the 'Listo… ✅ Confirmado' text", lines[0]?.body?.type === "text" && lines[0].body.text.body === r.data.message, lines[0]);
-      check("WhatsApp Cloud API: then the card image /api/card/<code>.png", lines[1]?.body?.type === "image" && lines[1].body.image.link.endsWith(`/api/card/${A.booking.code}.png`), lines[1]);
-    } else {
-      check("client not reachable by the bot → fallback to the share/wa.me flow", r.data.sent === false && ["not_configured", "window_closed", "bot_off", "send_failed"].includes(r.data.reason), r.data);
+      const after = existsSync(process.env.WA_SENT) ? readFileSync(process.env.WA_SENT, "utf8").split("\n").filter(Boolean).length : 0;
+      check("WhatsApp Cloud API never called (booking + confirm)", after === sentBefore && after === 0, { before: sentBefore, after });
     }
     const admin = await A.owner.get("/api/admin");
     const bk = admin.data.bookings.find((b) => b.id === A.booking.id);
-    check("owner sees the booking as confirmed by the barber", bk?.barberConfirmed === true && bk.confirmChannel === (waLocal ? "whatsapp" : "app"), bk);
+    check("owner sees the booking as confirmed by the barber", bk?.barberConfirmed === true && bk.confirmChannel === "app", bk);
     r = await B.owner.post("/api/admin", { action: "confirmBooking", id: B.booking.id });
-    check("owner can also confirm a booking of their shop", r.status === 200 && r.data.ok, r.data);
+    check("owner can also confirm a booking of their shop (wa.me link to the client)", r.status === 200 && r.data.ok && String(r.data.waLink).startsWith("https://wa.me/56933333333?text="), r.data);
+    r = await anon.post("/api/whatsapp", { entry: [] });
+    check("central bot webhook is off (404)", r.status === 404, r.status);
   }
 
   console.log("— billing");

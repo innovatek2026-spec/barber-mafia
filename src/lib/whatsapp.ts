@@ -1,4 +1,6 @@
-// WhatsApp Cloud API bot (Meta Graph API). Inert until WA_TOKEN and WA_PHONE_NUMBER_ID are set.
+// WhatsApp Cloud API bot (Meta Graph API). OFF on the SaaS platform: each barbershop uses its own WhatsApp and
+// each barber confirms from his own phone (wa.me links). Kept behind WA_BOT_ENABLED=1 (default off); even then
+// it stays inert until WA_TOKEN and WA_PHONE_NUMBER_ID are set.
 //
 // Flow (matches the reference video):
 //  1. A client writes anything → greeting with three reply buttons: Agendar cita / Ver ubicaciones / Necesito ayuda.
@@ -33,8 +35,10 @@ export function waConfig() {
     verifyToken: Boolean(env("WA_VERIFY_TOKEN")),
   };
 }
-/** Can the bot send messages at all? */
-export const waReady = () => Boolean(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
+/** Is the central bot switched on for this deployment? Default off (the SaaS does not use a central bot). */
+export const waBotEnabled = () => env("WA_BOT_ENABLED") === "1";
+/** Can the bot send messages at all? (switched on AND configured) */
+export const waReady = () => waBotEnabled() && Boolean(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
 /** Where links in messages point: this deployment on a Vercel preview, else SITE_URL. */
 export const siteUrl = () =>
   (env("VERCEL_ENV") === "preview" && env("VERCEL_URL") ? `https://${env("VERCEL_URL")}` : env("SITE_URL") || "https://barber-mafia.vercel.app").replace(/\/$/, "");
@@ -260,6 +264,7 @@ export type ConfirmDelivery = { sent: boolean; reason: string; message: string }
  * the app falls back to its share/wa.me flow with the same text and card.
  */
 export async function sendBarberConfirmation(shopId: number, bookingId: number): Promise<ConfirmDelivery> {
+  if (!waBotEnabled()) return { sent: false, reason: "bot_disabled", message: "" };
   const b = await bookingRow(bookingId, shopId);
   if (!b) return { sent: false, reason: "not_found", message: "" };
   const settings = await getSettings(shopId);

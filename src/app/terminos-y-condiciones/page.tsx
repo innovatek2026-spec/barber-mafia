@@ -29,7 +29,7 @@ export default function TermsPage() {
       </Section>
 
       <Section title={`2. Qué es (y qué no es) ${P}`}>
-        <p>{P} es una <strong>plataforma de software</strong>: entrega a cada barbería una página de reservas, un panel de administración, una app Android para sus barberos, avisos de reservas nuevas y confirmaciones por WhatsApp con la tarjeta de la cita.</p>
+        <p>{P} es una <strong>plataforma de software</strong>: entrega a cada barbería una página de reservas, un panel de administración, una app Android para sus barberos, avisos de reservas nuevas y un botón para que cada barbero confirme la cita por WhatsApp con un toque. Los mensajes de WhatsApp los envía la barbería o el barbero <strong>desde su propio WhatsApp</strong>; {P} no envía mensajes de WhatsApp a los clientes.</p>
         <p>{P} <strong>no presta servicios de barbería</strong> y no es parte del acuerdo entre el cliente y la barbería. Cada barbería es la única responsable de sus servicios, su atención, sus precios, sus horarios, sus políticas de cancelación y de lo que publica en su página.</p>
       </Section>
 
@@ -38,7 +38,7 @@ export default function TermsPage() {
           <li>Reservar es gratis para el cliente. Debes entregar datos reales (nombre y WhatsApp; el correo es opcional) para que la barbería pueda atenderte y confirmarte la hora.</li>
           <li>Los servicios, precios, duración, barberos disponibles y condiciones de la reserva los define cada barbería. El servicio se paga directamente a la barbería.</li>
           <li>Puedes deshacer una reserva recién hecha durante los primeros minutos desde la misma página. Después, para cambiar o cancelar una hora, contacta a la barbería (su WhatsApp aparece en su página).</li>
-          <li>Al reservar aceptas que la barbería te confirme la cita por WhatsApp.</li>
+          <li>Al reservar aceptas que la barbería o tu barbero te confirmen la cita por WhatsApp, desde el WhatsApp de la barbería o del barbero.</li>
         </ul>
       </Section>
 
@@ -77,7 +77,7 @@ export default function TermsPage() {
           <li>Publicar información verdadera y actualizada: servicios, precios, horarios, dirección y contacto.</li>
           <li>Prestar sus servicios y cumplir con sus clientes la Ley N° 19.496 sobre Protección de los Derechos de los Consumidores y demás normas aplicables.</li>
           <li>Usar los datos de sus clientes solo para atenderlos y gestionar sus reservas (incluidas las confirmaciones por WhatsApp), y atender sus solicitudes sobre esos datos.</li>
-          <li>Cumplir las políticas de WhatsApp Business al escribir a sus clientes: solo sobre sus reservas o consultas, nunca mensajes masivos no solicitados.</li>
+          <li>Tener un número de WhatsApp propio para la barbería y, si corresponde, que cada barbero use el suyo. Las confirmaciones se envían desde esos teléfonos: la barbería responde por lo que se escribe desde ellos y debe cumplir las políticas de WhatsApp al escribir a sus clientes (solo sobre sus reservas o consultas, nunca mensajes masivos no solicitados).</li>
           <li>Tener los derechos sobre las fotos, logos y textos que sube.</li>
           <li>No usar la plataforma para fines ilícitos, para enviar spam ni para intentar acceder a datos de otras barberías.</li>
         </ul>
@@ -86,7 +86,7 @@ export default function TermsPage() {
       <Section title="6. Nuestras responsabilidades">
         <ul>
           <li>Mantener la plataforma funcionando con un nivel de cuidado razonable, proteger los datos según la <Link href="/politica-de-privacidad">Política de privacidad</Link> y mantener separadas las barberías entre sí.</li>
-          <li>{P} depende de proveedores externos (hosting, base de datos, correo, WhatsApp, notificaciones push, Mercado Pago). Puede haber interrupciones o mantenciones; procuraremos que sean breves y avisar las programadas.</li>
+          <li>{P} depende de proveedores externos (hosting, base de datos, correo, notificaciones push, Mercado Pago). Puede haber interrupciones o mantenciones; procuraremos que sean breves y avisar las programadas.</li>
           <li>{P} no responde por los servicios que prestan las barberías, por sus precios ni por los acuerdos entre barberías y clientes, ni por los servicios de Mercado Pago, WhatsApp u otros terceros. Respondemos por nuestros propios incumplimientos conforme a la ley.</li>
         </ul>
       </Section>

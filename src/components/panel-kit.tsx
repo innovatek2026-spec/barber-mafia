@@ -5,7 +5,9 @@ import { useState } from "react";
 import { CheckCircle2, Download, Plus, Send, Trash2 } from "lucide-react";
 import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { Block, Booking, DayHours, Schedule } from "@/lib/types";
-import { barberConfirmText } from "@/lib/wa-text";
+import { barberConfirmText, confirmWaLink } from "@/lib/wa-text";
+import { waMeLink } from "@/lib/phone";
+import { WhatsAppIcon } from "./whatsapp";
 
 export const DAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -129,38 +131,38 @@ export function BlocksEditor({ blocks, onAdd, onDelete, today, label }: { blocks
   );
 }
 
-/** The confirmation text, the same words the WhatsApp bot sends ("Listo… ✅ Confirmado"). */
+/** The confirmation text ("Listo… ✅ Confirmado", with "🗺️ Cómo llegar" when the shop has an address). */
 export const confirmationText = (b: Booking, address: string) => barberConfirmText({ name: b.name, date: b.date, time: b.time, service: b.serviceName, barber: b.barberName, address });
 
-/** "Enviar confirmación al cliente": the booking card + the confirmation text, through the share sheet (pick the client's chat in WhatsApp), or wa.me. */
-export function SendConfirmation({ booking, address, highlight }: { booking: Booking; address: string; highlight?: boolean }) {
+/** wa.me/<client> with the confirmation text and the link to the card of the appointment. */
+export const confirmHref = (b: Booking, address: string) => confirmWaLink(b.phone, confirmationText(b, address), b.code ? cardUrl(b.code) : "");
+
+/**
+ * Opens a WhatsApp link in the phone's own WhatsApp. Inside the Android app the portal runs in a frame whose
+ * links cannot leave it, so the app shell opens it (Capacitor AppLauncher → Android intent → WhatsApp).
+ * Call it straight from the tap (browsers only open new windows right after a tap).
+ */
+export function openWa(href: string) {
+  if (!href) return;
+  if (appMode() && window.parent !== window) { window.parent.postMessage({ source: "bm-portal", type: "openExternal", url: href }, "*"); return; }
+  openLink(href);
+}
+
+/** After confirming: send it again (straight to the client's chat), or the card as an image (share sheet). */
+export function SendConfirmation({ booking, address }: { booking: Booking; address: string }) {
   const [note, setNote] = useState("");
   const first = booking.name.trim().split(/\s+/)[0] || booking.name;
   const message = confirmationText(booking, address);
-  function waHref() {
-    let digits = booking.phone.replace(/\D/g, "");
-    if (digits.length === 9 && digits.startsWith("9")) digits = `56${digits}`;
-    if (digits.length === 8) digits = `569${digits}`;
-    return `https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n\n${cardUrl(booking.code)}`)}`;
-  }
-  function openWa(href: string) {
-    // In the Android app the shell opens WhatsApp (links cannot leave the frame).
-    if (appMode() && window.parent !== window) { window.parent.postMessage({ source: "bm-portal", type: "openExternal", url: href }, "*"); return; }
-    openLink(href);
-  }
-  /** Straight to the client's chat, with the text and the card link. */
-  function send() { setNote(""); openWa(waHref()); }
   /** The card as an image, through the share sheet (pick the client's chat yourself). */
   async function shareImage() {
     setNote("");
     const result = await shareCard(booking.code, message);
     if (result === "retry") setNote("Imagen lista: toca de nuevo para enviarla.");
-    if (result === "fallback") openWa(waHref());
+    if (result === "fallback") openWa(confirmHref(booking, address));
   }
   return (
-    <div className={`pk-send ${highlight ? "pk-send-hl" : ""}`}>
-      {highlight && <small className="pk-send-note">El WhatsApp automático no pudo escribirle (el cliente no ha escrito al bot en las últimas 24 h). Envíale la confirmación tú:</small>}
-      <button type="button" className="pk-btn small pk-send-btn" onClick={send}><Send size={14} aria-hidden="true" /> Enviar confirmación al cliente</button>
+    <div className="pk-send">
+      <button type="button" className="pk-btn small ghost pk-send-btn" onClick={() => { setNote(""); openWa(confirmHref(booking, address)); }}><Send size={14} aria-hidden="true" /> Reenviar por WhatsApp</button>
       <button type="button" className="pk-link" onPointerDown={() => void preloadCard(booking.code)} onClick={() => void shareImage()}>Enviar con imagen</button>
       <a className="pk-send-dl" href={cardPath(booking.code)} download={`cita-${first.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "")}-${booking.date}.png`}><Download size={14} aria-hidden="true" /> Descargar imagen</a>
       {note && <small className="pk-send-note" role="status">{note}</small>}
@@ -169,7 +171,11 @@ export function SendConfirmation({ booking, address, highlight }: { booking: Boo
 }
 
 const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada" } as const;
-export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarber, empty, address = "", fallbackFor = 0 }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; showBarber: boolean; empty: string; address?: string; fallbackFor?: number }) {
+/**
+ * onConfirm marks the booking confirmed (server). The "Confirmar por WhatsApp" tap first opens the confirming
+ * person's own WhatsApp on the client's chat with the text ready to send: the platform itself sends nothing.
+ */
+export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarber, empty, address = "" }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; showBarber: boolean; empty: string; address?: string }) {
   if (!bookings.length) return <p className="pk-muted pk-empty">{empty}</p>;
   const days = [...new Set(bookings.map((b) => b.date))];
   return (
@@ -183,16 +189,16 @@ export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarbe
               <div className="pk-booking-main">
                 <strong>{b.name}</strong>
                 <span>{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
-                <a href={`https://wa.me/${b.phone.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer">{b.phone}</a>
+                <a href={waMeLink(b.phone) || undefined} target="_blank" rel="noopener noreferrer" onClick={(e) => { const href = waMeLink(b.phone); if (href) { e.preventDefault(); openWa(href); } }}>{b.phone}</a>
                 <em className={`pk-status st-${b.status}`}>{STATUS_LABEL[b.status]} · Nº {String(b.id).padStart(4, "0")}</em>
                 {b.status === "confirmada" && (b.barberConfirmed
-                  ? <em className="pk-wa-ok"><CheckCircle2 size={13} aria-hidden="true" /> Confirmada por el barbero{b.confirmChannel === "whatsapp" ? " · enviada por WhatsApp" : ""}</em>
+                  ? <em className="pk-wa-ok"><CheckCircle2 size={13} aria-hidden="true" /> Confirmada{b.confirmChannel === "whatsapp" ? " · enviada por WhatsApp" : ""}</em>
                   : <em className="pk-pending">Pendiente de confirmar</em>)}
                 {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ El cliente confirmó por WhatsApp</em>}
-                {b.status === "confirmada" && b.code && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} highlight={fallbackFor === b.id} />}
+                {b.status === "confirmada" && b.code && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} />}
               </div>
               <div className="pk-booking-actions">
-                {b.status === "confirmada" && onConfirm && !b.barberConfirmed && <button type="button" className="pk-btn small pk-confirm" onClick={() => onConfirm(b.id)}>Confirmar cita</button>}
+                {b.status === "confirmada" && onConfirm && !b.barberConfirmed && <button type="button" className="pk-btn small pk-confirm" data-wa={confirmHref(b, address)} onClick={() => { openWa(confirmHref(b, address)); onConfirm(b.id); }}><WhatsAppIcon size={15} /> Confirmar por WhatsApp</button>}
                 {b.status === "confirmada" && <button type="button" className={`pk-btn small ${onConfirm && !b.barberConfirmed ? "ghost" : ""}`} onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}
                 {b.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Cancelar la cita de ${b.name}?`)) onStatus(b.id, "cancelada"); }}>Cancelar</button>}
                 {b.status !== "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onStatus(b.id, "confirmada")}>Reactivar</button>}

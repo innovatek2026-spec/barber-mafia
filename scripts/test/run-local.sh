@@ -16,9 +16,18 @@ node scripts/test/pglite-server.mjs "$PGPORT" > "$TMP/pg.log" 2>&1 &
 sleep 3
 node scripts/test/seed-legacy.mjs
 python3 scripts/whatsapp-test/mock_graph.py "$WAPORT" "$TMP/sent.jsonl" > /dev/null 2>&1 &
-SITE_URL="http://127.0.0.1:${APPPORT}" SESSION_SECRET=local-test-secret WA_TOKEN=test-token WA_VERIFY_TOKEN=test-verify-123 WA_PHONE_NUMBER_ID=111222333 WA_APP_SECRET=test WA_GRAPH_BASE="http://127.0.0.1:${WAPORT}" BILLING_CHECK_MS=0 \
-  npx next start -p "$APPPORT" > "$TMP/app.log" 2>&1 &
-for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${APPPORT}/api/health" > /dev/null && break; sleep 1; done
+# The app, with the Meta credentials present (like the Vercel preview) and the central bot switch given as $1.
+start_app() {
+  ps -eo pid,args | grep -E "next-server|next start -p ${APPPORT}" | grep -v grep | awk '{print $1}' | xargs -r kill 2>/dev/null || true
+  sleep 1
+  WA_BOT_ENABLED="$1" SITE_URL="http://127.0.0.1:${APPPORT}" SESSION_SECRET=local-test-secret WA_TOKEN=test-token WA_VERIFY_TOKEN=test-verify-123 WA_PHONE_NUMBER_ID=111222333 WA_APP_SECRET=test WA_GRAPH_BASE="http://127.0.0.1:${WAPORT}" BILLING_CHECK_MS=0 \
+    npx next start -p "$APPPORT" >> "$TMP/app.log" 2>&1 &
+  for i in $(seq 1 40); do curl -sf "http://127.0.0.1:${APPPORT}/api/health" > /dev/null && break; sleep 1; done
+}
+# 1. The SaaS as deployed: no central bot (each shop/barber confirms from their own WhatsApp).
+start_app ""
 BASE="http://127.0.0.1:${APPPORT}" SUPER_EMAIL=cristian.chavarria26@gmail.com WA_SENT="$TMP/sent.jsonl" node scripts/test/isolation-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
-echo "— WhatsApp bot (simulated webhooks)"
+# 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
+echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
+start_app 1
 NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 scripts/whatsapp-test/test_bot.py "http://127.0.0.1:${APPPORT}" "$TMP/sent.jsonl" "$DATABASE_URL" test || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Camera, LogOut, Settings as Gear } from "lucide-react";
 import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
 import type { Barber, Block, Booking, Schedule } from "@/lib/types";
+import { toChileMobile } from "@/lib/phone";
 
 type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean };
 
@@ -63,7 +64,6 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const [tab, setTab] = useState<Tab>("agenda");
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [toast, setToast] = useState("");
-  const [fallbackFor, setFallbackFor] = useState(0);
   const told = useRef(false);
   const refresh = useCallback(async () => {
     try {
@@ -81,9 +81,9 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
   const act = async (body: Record<string, unknown>, done: string) => { const r = await api<Record<string, unknown>>("/api/barber", body); say(done); await refresh(); return r; };
   const safe = (body: Record<string, unknown>, done: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
+  // WhatsApp is already open on the client's chat (BookingList opens it on the tap): this marks it confirmed.
   const confirmOne = (id: number) => {
-    act({ action: "confirmBooking", id }, "Cita confirmada")
-      .then((r) => { if (r.sent) say("Cita confirmada: le llegó la confirmación por WhatsApp ✅"); else setFallbackFor(id); })
+    act({ action: "confirmBooking", id }, "Cita confirmada · envía el mensaje en WhatsApp")
       .catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
   };
   if (!data || !schedule) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
@@ -107,7 +107,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       {tab === "agenda" && (
         <section className="pk-section">
           <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
-          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} fallbackFor={fallbackFor}
+          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne}
             onStatus={(id, status) => safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada")} />
         </section>
       )}
@@ -132,7 +132,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
 
 function Profile({ data, act, say }: { data: Data; act: (body: Record<string, unknown>, done: string) => Promise<unknown>; say: (t: string) => void }) {
   const b = data.barber;
-  const [form, setForm] = useState({ name: b.name, specialty: b.specialty, bio: b.bio, photoId: b.photoId as number | null, photo: b.photo });
+  const [form, setForm] = useState({ name: b.name, specialty: b.specialty, bio: b.bio, phone: b.phone ?? "", photoId: b.photoId as number | null, photo: b.photo });
   const [password, setPassword] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -159,9 +159,11 @@ function Profile({ data, act, say }: { data: Data; act: (body: Record<string, un
         <p className="pk-hint">Ideal: foto recortada (PNG sin fondo), de la cintura hacia arriba. Es la que ven tus clientes al reservar y en su tarjeta.</p>
         <label>Nombre<input value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
         <label>Especialidad<input value={form.specialty} maxLength={60} onChange={(e) => setForm({ ...form, specialty: e.target.value })} placeholder="Ej: Fades y barba" /></label>
+        <label>Mi WhatsApp <span className="pk-muted">(opcional)</span><input name="phone" type="tel" inputMode="tel" value={form.phone} maxLength={30} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+56 9 1234 5678" /></label>
+        <p className="pk-hint">Las confirmaciones salen de tu propio WhatsApp: al tocar «Confirmar por WhatsApp» se abre el chat del cliente con el mensaje listo.</p>
         <label>Sobre mí<textarea className="pk-textarea" rows={3} value={form.bio} maxLength={280} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Ej: 8 años de experiencia, especialista en degradados" /></label>
         {error && <p className="pk-error">{error}</p>}
-        <button type="button" className="pk-btn wide" disabled={busy} onClick={() => { act({ action: "saveProfile", name: form.name, specialty: form.specialty, bio: form.bio, photoId: form.photoId }, "Perfil guardado").catch((e) => setError(e instanceof Error ? e.message : "No se pudo guardar.")); }}>Guardar perfil</button>
+        <button type="button" className="pk-btn wide" disabled={busy} onClick={() => { const phone = form.phone.trim() ? toChileMobile(form.phone) : ""; if (phone === null) { setError("Revisa tu WhatsApp: debe ser un celular chileno (ej: +56 9 1234 5678)."); return; } setError(""); setForm((f) => ({ ...f, phone })); act({ action: "saveProfile", name: form.name, specialty: form.specialty, bio: form.bio, phone, photoId: form.photoId }, "Perfil guardado").catch((e) => setError(e instanceof Error ? e.message : "No se pudo guardar.")); }}>Guardar perfil</button>
       </div>
       <h3 className="pk-sub">Cambiar mi contraseña</h3>
       <div className="pk-card">

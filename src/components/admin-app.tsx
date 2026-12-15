@@ -8,6 +8,7 @@ import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } fr
 import { PlanTab, type BillingInfo } from "./plan-tab";
 import { LegalLinks } from "./legal";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
+import { toChileMobile } from "@/lib/phone";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo };
@@ -26,14 +27,17 @@ export default function AdminApp({ signup = false }: { signup?: boolean }) {
 }
 
 function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }) {
-  const [form, setForm] = useState({ shopName: "", city: "", email: "", password: "", accept: false });
+  const [form, setForm] = useState({ shopName: "", city: "", whatsapp: "", email: "", password: "", accept: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
     <main className="pk pk-login">
       <form className="pk-card" onSubmit={async (e) => {
-        e.preventDefault(); setBusy(true); setError("");
-        try { await api("/api/admin/auth", { action: "signup", ...form }); window.history.replaceState(null, "", "/admin?bienvenida=1"); onDone(); }
+        e.preventDefault();
+        const whatsapp = toChileMobile(form.whatsapp);
+        if (!whatsapp) { setError("Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)."); return; }
+        setBusy(true); setError("");
+        try { await api("/api/admin/auth", { action: "signup", ...form, whatsapp }); window.history.replaceState(null, "", "/admin?bienvenida=1"); onDone(); }
         catch (err) { setError(err instanceof Error ? err.message : "No pudimos crear tu barbería."); }
         setBusy(false);
       }}>
@@ -41,6 +45,8 @@ function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }
         <h1 className="pk-title">CREA TU BARBERÍA</h1>
         <label>Nombre de la barbería<input value={form.shopName} maxLength={60} onChange={(e) => setForm({ ...form, shopName: e.target.value })} placeholder="Ej: Barbería Don Pepe" required autoFocus /></label>
         <label>Ciudad<input value={form.city} maxLength={60} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Ej: Los Ángeles" /></label>
+        <label>WhatsApp de la barbería<input name="whatsapp" type="tel" inputMode="tel" autoComplete="tel" value={form.whatsapp} maxLength={30} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} onBlur={() => { const n = toChileMobile(form.whatsapp); if (n) setForm((f) => ({ ...f, whatsapp: n })); }} placeholder="+56 9 1234 5678" required /></label>
+        <p className="pk-hint">Tus clientes te escriben a este número desde tu página. Cada barbero confirma las citas desde su propio WhatsApp con un toque en su app.</p>
         <label>Tu correo<input type="email" autoComplete="email" value={form.email} maxLength={160} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="tu@correo.cl" required /></label>
         <label>Contraseña<input type="password" autoComplete="new-password" value={form.password} minLength={8} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="mínimo 8 caracteres" required /></label>
         <label className="pk-consent"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /><span>Acepto los <a href="/terminos-y-condiciones" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/politica-de-privacidad" target="_blank" rel="noopener">Política de privacidad</a>, y que después de los 3 días de prueba la barbería se suspende si no elijo un plan (ver <a href="/devoluciones" target="_blank" rel="noopener">devoluciones y retracto</a>).</span></label>
@@ -118,7 +124,6 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
   const [toast, setToast] = useState("");
   const [loadError, setLoadError] = useState("");
   const [past, setPast] = useState(false);
-  const [fallbackFor, setFallbackFor] = useState(0);
   const toastTimer = useRef<number>(0);
   const first = useRef(true);
   const refresh = useCallback(async () => {
@@ -139,9 +144,9 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
     return result;
   }, [refresh]);
   const safe = (body: Record<string, unknown>, done?: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
+  // WhatsApp is already open on the client's chat (BookingList opens it on the tap): this marks it confirmed.
   const confirmOne = (id: number) => {
-    act({ action: "confirmBooking", id }, "Cita confirmada")
-      .then((r) => { if (r.sent) say("Cita confirmada: el cliente recibió la confirmación por WhatsApp ✅"); else setFallbackFor(id); })
+    act({ action: "confirmBooking", id }, "Cita confirmada · envía el mensaje en WhatsApp")
       .catch((e) => say(e instanceof Error ? e.message : "Algo falló."));
   };
 
@@ -170,7 +175,7 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
           <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{TAB_LABEL[t]}</button>
         ))}
       </nav>
-      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} fallbackFor={fallbackFor} />}
+      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
       {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}
@@ -196,7 +201,7 @@ function Onboarding({ data, link, go }: { data: Data; link: string; go: (t: Tab)
   );
 }
 
-function BookingsTab({ data, past, setPast, act, onConfirm, fallbackFor }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void; fallbackFor: number }) {
+function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void }) {
   const [view, setView] = useState<"hoy" | "proximas">("hoy");
   const [barber, setBarber] = useState(0);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -220,7 +225,7 @@ function BookingsTab({ data, past, setPast, act, onConfirm, fallbackFor }: { dat
         </select>
         <label className="pk-inline"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Ver canceladas</label>
       </div>
-      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} fallbackFor={fallbackFor} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
+      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
     </section>
@@ -256,18 +261,20 @@ function PhotoField({ url, onChange, round }: { url: string; onChange: (v: { id:
   );
 }
 
-type BarberForm = { id: number; name: string; specialty: string; bio: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; password: string; hasLogin: boolean };
+type BarberForm = { id: number; name: string; specialty: string; bio: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; phone: string; password: string; hasLogin: boolean };
 const defaultSchedule = (): Schedule => Array.from({ length: 7 }, (_, i) => ({ open: i !== 0, start: "10:00", end: "20:00", breaks: [] }));
 
 function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
   const [edit, setEdit] = useState<BarberForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", bio: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", password: "", hasLogin: false }); window.scrollTo({ top: 0 }); };
+  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", bio: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", phone: "", password: "", hasLogin: false }); window.scrollTo({ top: 0 }); };
   async function save() {
     if (!edit) return;
+    const phone = edit.phone.trim() ? toChileMobile(edit.phone) : "";
+    if (phone === null) { setError("Revisa el WhatsApp del barbero: debe ser un celular chileno (ej: +56 9 1234 5678)."); return; }
     setBusy(true); setError("");
-    try { await act({ action: "saveBarber", ...edit }, edit.id ? "Barbero actualizado" : "Barbero agregado"); setEdit(null); }
+    try { await act({ action: "saveBarber", ...edit, phone }, edit.id ? "Barbero actualizado" : "Barbero agregado"); setEdit(null); }
     catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
     setBusy(false);
   }
@@ -281,6 +288,7 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
           <label>Nombre<input value={edit.name} maxLength={60} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Ej: Mateo Rojas" /></label>
           <label>Especialidad<input value={edit.specialty} maxLength={60} onChange={(e) => setEdit({ ...edit, specialty: e.target.value })} placeholder="Ej: Fades y color" /></label>
           <label>Sobre el barbero<textarea className="pk-textarea" rows={2} value={edit.bio} maxLength={280} onChange={(e) => setEdit({ ...edit, bio: e.target.value })} placeholder="Ej: 8 años de experiencia, especialista en degradados" /></label>
+          <label>WhatsApp del barbero <span className="pk-muted">(opcional)</span><input name="barberPhone" type="tel" inputMode="tel" value={edit.phone} maxLength={30} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="+56 9 1234 5678" /></label>
           <label className="pk-inline"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Activo (aparece para reservar)</label>
         </div>
         <h3 className="pk-sub">Horario semanal</h3>
@@ -402,21 +410,22 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
         {field("shopName", "Nombre de la barbería", { maxLength: 60 })}
         {field("tagline", "Frase de portada", { maxLength: 120 })}
         <div className="pk-two">{field("city", "Ciudad", { maxLength: 60 })}{field("address", "Dirección", { maxLength: 160, placeholder: "Calle 123" })}</div>
-        <div className="pk-two">{field("whatsapp", "WhatsApp", { maxLength: 30, inputMode: "tel" })}{field("instagram", "Instagram (sin @)", { maxLength: 60 })}</div>
+        <div className="pk-two">{field("whatsapp", "WhatsApp de la barbería", { maxLength: 30, inputMode: "tel", type: "tel", placeholder: "+56 9 1234 5678", required: true })}{field("instagram", "Instagram (sin @)", { maxLength: 60 })}</div>
+        <p className="pk-hint">Los botones de WhatsApp de tu página abren este número (celular chileno, +56 9…).</p>
         {field("ownerEmail", "Correo del dueño (para el código de ingreso)", { maxLength: 160, type: "email" })}
         <div className="pk-two">
           <label>Horas cada<select value={form.slotStep} onChange={(e) => setForm({ ...form, slotStep: Number(e.target.value) })}>{[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} min</option>)}</select></label>
           <label>Reservas hasta (días)<input inputMode="numeric" value={String(form.bookingDays)} onChange={(e) => setForm({ ...form, bookingDays: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></label>
         </div>
         {error && <p className="pk-error">{error}</p>}
-        <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
+        <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { const whatsapp = toChileMobile(form.whatsapp); if (!whatsapp) { setError(form.whatsapp.trim() ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291)."); return; } setForm((f) => ({ ...f, whatsapp })); setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form, whatsapp }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
       </div>
       <h3 className="pk-sub">Cierres de la barbería (feriados, vacaciones)</h3>
       <div className="pk-card">
         <BlocksEditor blocks={data.blocks.filter((b) => b.barberId === null)} today={data.today} label="Sin cierres." onAdd={(b) => act({ action: "addBlock", barberId: null, ...b }, "Cierre agregado")} onDelete={(id) => act({ action: "deleteBlock", id }, "Cierre quitado")} />
       </div>
-      <h3 className="pk-sub">WhatsApp automático</h3>
-      <WhatsAppCard wa={data.whatsapp} act={act} />
+      {/* The central WhatsApp bot only exists when the platform switches it on (WA_BOT_ENABLED); off on the SaaS. */}
+      {data.whatsapp && <><h3 className="pk-sub">WhatsApp automático</h3><WhatsAppCard wa={data.whatsapp} act={act} /></>}
       <h3 className="pk-sub">Contraseña del panel</h3>
       <div className="pk-card">
         <p className="pk-hint">{data.mailReady ? "Puedes entrar con el código por correo. Si además creas una contraseña, podrás entrar con ella." : "El panel se abre con esta contraseña."} {s.hasPassword ? "Ya tienes una contraseña." : ""}</p>

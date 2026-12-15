@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -64,6 +64,8 @@ create table if not exists bm_barbers (
 create index if not exists bm_barbers_shop on bm_barbers (shop_id);
 -- A barber email belongs to one barber on the whole platform: the email alone finds the barber and their shop.
 create unique index if not exists bm_barbers_email on bm_barbers (lower(email)) where email is not null and email <> '' and not deleted;
+-- v2: the barber's own WhatsApp (optional, "+569…"). Confirmations go out from the barber's phone, never from the platform.
+alter table bm_barbers add column if not exists phone text not null default '';
 
 create table if not exists bm_services (
   id serial primary key,

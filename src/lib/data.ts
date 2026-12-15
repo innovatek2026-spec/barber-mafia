@@ -33,7 +33,7 @@ export const publicSettings = (s: Settings): PublicSettings => ({ slug: s.slug, 
 
 const barberFrom = (r: Row): Barber => ({
   id: Number(r.id), shopId: Number(r.shop_id), name: str(r.name), specialty: str(r.specialty), bio: str(r.bio), photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id),
-  sort: Number(r.sort), active: Boolean(r.active), schedule: cleanSchedule(r.schedule), email: str(r.email), hasLogin: Boolean(r.email && r.password_hash),
+  sort: Number(r.sort), active: Boolean(r.active), schedule: cleanSchedule(r.schedule), email: str(r.email), phone: str(r.phone), hasLogin: Boolean(r.email && r.password_hash),
 });
 export async function getBarbers(shopId: number, onlyActive = false): Promise<Barber[]> {
   return (await q<Row>(`select * from bm_barbers where shop_id = $1 and not deleted ${onlyActive ? "and active" : ""} order by sort, id`, [shopId])).map(barberFrom);

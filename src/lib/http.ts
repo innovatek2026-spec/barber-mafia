@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+export { toChileMobile } from "./phone";
 
 export const ok = (data: unknown = { ok: true }) => NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
 export const fail = (error: string, status = 400) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });

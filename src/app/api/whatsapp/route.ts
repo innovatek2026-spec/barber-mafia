@@ -1,4 +1,4 @@
-import { handleWebhook, validSignature, verifyTokenValue, waConfig, ensureWa } from "@/lib/whatsapp";
+import { handleWebhook, validSignature, verifyTokenValue, waBotEnabled, waConfig, ensureWa } from "@/lib/whatsapp";
 import { q } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 // Meta's webhook check: GET ?hub.mode=subscribe&hub.verify_token=…&hub.challenge=… → echo the challenge.
 export async function GET(request: Request) {
+  if (!waBotEnabled()) return new Response("Not found", { status: 404 });
   const params = new URL(request.url).searchParams;
   if (params.get("diag") === "1") {
     // Temporary diagnostics: config flags + last events, numbers masked.
@@ -23,6 +24,8 @@ export async function GET(request: Request) {
 
 // Incoming messages. Only accepted with a valid X-Hub-Signature-256 (WA_APP_SECRET); without the secret nothing is accepted.
 export async function POST(request: Request) {
+  // The SaaS has no central bot (WA_BOT_ENABLED off): nothing is read or answered.
+  if (!waBotEnabled()) return new Response("Not found", { status: 404 });
   const raw = await request.text();
   if (!validSignature(raw, request.headers.get("x-hub-signature-256"))) {
     if (request.headers.get("x-hub-signature-256")) {

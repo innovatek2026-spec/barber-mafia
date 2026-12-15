@@ -2,7 +2,7 @@
 export const PLATFORM = {
   name: "Barber Mafia",
   product: "Barber Mafia · Agenda para barberías",
-  tagline: "La agenda online de tu barbería: reservas 24/7, app para tus barberos y confirmación por WhatsApp.",
+  tagline: "La agenda online de tu barbería: reservas 24/7, app para tus barberos y confirmación por WhatsApp con un toque desde la app del barbero.",
   contactEmail: "cristian.chavarria26@gmail.com",
 };
 

@@ -1,3 +1,5 @@
+import { waMeLink } from "@/lib/phone";
+
 /** WhatsApp's speech-bubble mark, drawn inline. */
 export function WhatsAppIcon({ size = 20 }: { size?: number }) {
   return (
@@ -7,11 +9,9 @@ export function WhatsAppIcon({ size = 20 }: { size?: number }) {
   );
 }
 
-/** wa.me link for "+56944268291"-style numbers (or "" when there is none). */
+/** wa.me link for the shop's number ("+56944268291"-style; "" when there is none, so the button hides). */
 export function whatsappLink(phone: string, message = "") {
-  const digits = (phone || "").replace(/\D/g, "");
-  if (digits.length < 8) return "";
-  return `https://wa.me/${digits}${message ? `?text=${encodeURIComponent(message)}` : ""}`;
+  return waMeLink(phone, message);
 }
 
 export function FloatingWhatsApp({ phone, message, className = "" }: { phone: string; message: string; className?: string }) {

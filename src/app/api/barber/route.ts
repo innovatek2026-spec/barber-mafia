@@ -2,7 +2,7 @@ import { confirmBooking } from "@/lib/confirm";
 import { cleanSchedule, getBlocks, getBookings } from "@/lib/data";
 import { q } from "@/lib/db";
 import { barberContext } from "@/lib/guard";
-import { fail, ok, text } from "@/lib/http";
+import { fail, ok, text, toChileMobile } from "@/lib/http";
 import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
@@ -37,8 +37,16 @@ export async function POST(request: Request) {
     case "saveProfile": {
       const name = text(body.name, 60);
       if (name.length < 2) { error = "Escribe tu nombre."; break; }
+      // His own WhatsApp (optional). Older app versions do not send it: keep the saved one.
+      let phone = barber.phone;
+      if (typeof body.phone === "string") {
+        const raw = text(body.phone, 30);
+        const parsed = raw ? toChileMobile(raw) : "";
+        if (parsed === null) { error = "Revisa tu WhatsApp: debe ser un celular chileno (ej: +56 9 1234 5678)."; break; }
+        phone = parsed;
+      }
       const photoId = body.photoId === null ? null : (await ownImage(shop.id, body.photoId)) ?? barber.photoId;
-      await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4 where id=$5 and shop_id=$6", [name, text(body.specialty, 60), text(body.bio, 280), photoId, barber.id, shop.id]);
+      await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4, phone=$5 where id=$6 and shop_id=$7", [name, text(body.specialty, 60), text(body.bio, 280), photoId, phone, barber.id, shop.id]);
       break;
     }
     case "saveSchedule":

@@ -137,21 +137,31 @@ export function SendConfirmation({ booking, address, highlight }: { booking: Boo
   const [note, setNote] = useState("");
   const first = booking.name.trim().split(/\s+/)[0] || booking.name;
   const message = confirmationText(booking, address);
-  async function send() {
-    setNote("");
-    const result = await shareCard(booking.code, message);
-    if (result === "retry") setNote("Imagen lista: toca de nuevo para enviarla.");
-    if (result !== "fallback") return;
-    const digits = booking.phone.replace(/\D/g, "");
-    const href = `https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n\n${cardUrl(booking.code)}`)}`;
+  function waHref() {
+    let digits = booking.phone.replace(/\D/g, "");
+    if (digits.length === 9 && digits.startsWith("9")) digits = `56${digits}`;
+    if (digits.length === 8) digits = `569${digits}`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(`${message}\n\n${cardUrl(booking.code)}`)}`;
+  }
+  function openWa(href: string) {
     // In the Android app the shell opens WhatsApp (links cannot leave the frame).
     if (appMode() && window.parent !== window) { window.parent.postMessage({ source: "bm-portal", type: "openExternal", url: href }, "*"); return; }
     openLink(href);
   }
+  /** Straight to the client's chat, with the text and the card link. */
+  function send() { setNote(""); openWa(waHref()); }
+  /** The card as an image, through the share sheet (pick the client's chat yourself). */
+  async function shareImage() {
+    setNote("");
+    const result = await shareCard(booking.code, message);
+    if (result === "retry") setNote("Imagen lista: toca de nuevo para enviarla.");
+    if (result === "fallback") openWa(waHref());
+  }
   return (
     <div className={`pk-send ${highlight ? "pk-send-hl" : ""}`}>
       {highlight && <small className="pk-send-note">El WhatsApp automático no pudo escribirle (el cliente no ha escrito al bot en las últimas 24 h). Envíale la confirmación tú:</small>}
-      <button type="button" className="pk-btn small pk-send-btn" onPointerDown={() => void preloadCard(booking.code)} onClick={() => void send()}><Send size={14} aria-hidden="true" /> Enviar confirmación al cliente</button>
+      <button type="button" className="pk-btn small pk-send-btn" onClick={send}><Send size={14} aria-hidden="true" /> Enviar confirmación al cliente</button>
+      <button type="button" className="pk-link" onPointerDown={() => void preloadCard(booking.code)} onClick={() => void shareImage()}>Enviar con imagen</button>
       <a className="pk-send-dl" href={cardPath(booking.code)} download={`cita-${first.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "")}-${booking.date}.png`}><Download size={14} aria-hidden="true" /> Descargar imagen</a>
       {note && <small className="pk-send-note" role="status">{note}</small>}
     </div>

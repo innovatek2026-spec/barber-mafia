@@ -1,10 +1,10 @@
 import { readSession } from "@/lib/auth";
 import { superExtendTrial, superMarkPaid, superOverview, superSetStatus } from "@/lib/billing";
-import { pool, ready } from "@/lib/db";
+import { withClient } from "@/lib/db";
 import { fail, int, ok } from "@/lib/http";
 import { mpReady } from "@/lib/mercadopago";
 import { getShop } from "@/lib/shop";
-import { resyncLegacyShop, SCHEMA } from "@/lib/schema";
+import { resyncLegacyShop } from "@/lib/schema";
 import { superEmail } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
@@ -33,14 +33,7 @@ export async function POST(request: Request) {
     case "markPaid": result = await superMarkPaid(shopId, body.plan, body.amount, body.note); break;
     case "resyncDemo": {
       // Copies again what the old single-shop app holds into shop 1 (run right before going live).
-      await ready();
-      const client = await pool().connect();
-      try {
-        await client.query(`set search_path to ${SCHEMA}, public, extensions`);
-        result = await resyncLegacyShop(client);
-      } finally {
-        client.release();
-      }
+      result = await withClient((client) => resyncLegacyShop(client));
       break;
     }
     default: result = { ok: false, error: "Acción no válida." };

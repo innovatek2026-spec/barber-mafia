@@ -152,3 +152,7 @@ body:has(.pk){background:#0d1119}
 .pk-super-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
 .pk-super-head small a{color:inherit}
 .pk-super-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}
+.pk-consent{display:flex !important;flex-direction:row !important;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4}
+.pk-consent input{flex:0 0 auto;width:18px;height:18px;margin-top:2px}
+.pk-consent span{flex:1}
+.pk-consent a,.pk-hint a{color:#ff9a5c}

@@ -265,30 +265,34 @@ async function bumpSequences(client: PoolClient) {
   }
 }
 
+/** Every platform table, for qualifying SQL (see db.ts). */
+export const PLATFORM_TABLES = RLS;
+
+/**
+ * Runs as ONE transaction (works through Supabase's transaction pooler, where session settings and
+ * session-level locks do not stick to one connection): a transaction-scoped advisory lock serialises
+ * concurrent cold starts, SET LOCAL points unqualified DDL at the platform schema.
+ */
 export async function migrate(client: PoolClient) {
-  await client.query("select pg_advisory_lock(7270015)");
+  await client.query("begin");
   try {
+    await client.query("select pg_advisory_xact_lock(7270016)");
     await client.query("create extension if not exists btree_gist");
     await client.query(`create schema if not exists ${SCHEMA}`);
-    await client.query(`set search_path to ${SCHEMA}, public, extensions`);
+    await client.query(`set local search_path to ${SCHEMA}, public, extensions`);
     // Statements one by one (some drivers refuse several commands with parameters).
     for (const statement of TABLES.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) await client.query(statement);
     const { rows } = await client.query("select 1 from bm_shops where id = 1");
     if (!rows.length) {
-      await client.query("begin");
-      try {
-        await copyLegacyShop(client);
-        await bumpSequences(client);
-        await client.query("commit");
-      } catch (error) {
-        await client.query("rollback").catch(() => undefined);
-        throw error;
-      }
+      await copyLegacyShop(client);
+      await bumpSequences(client);
     }
     await client.query(`insert into bm_subscriptions (shop_id, manual_status, trial_ends_at) select id, true, null from bm_shops where exempt on conflict (shop_id) do nothing`);
     for (const table of RLS) await client.query(`alter table ${table} enable row level security`);
-  } finally {
-    await client.query("select pg_advisory_unlock(7270015)").catch(() => undefined);
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
   }
 }
 
@@ -300,6 +304,7 @@ export async function resyncLegacyShop(client: PoolClient) {
   if (!(await legacyExists(client))) return { ok: false as const, error: "No hay datos de la app anterior." };
   await client.query("begin");
   try {
+    await client.query(`set local search_path to ${SCHEMA}, public, extensions`);
     await copyLegacyData(client); // new images, barbers and services first, so the updates below can point at them
     await client.query(`update bm_shops t set shop_name = s.shop_name, tagline = s.tagline, city = s.city, address = s.address, whatsapp = s.whatsapp, instagram = s.instagram,
         owner_email = s.owner_email, owner_password = coalesce(s.owner_password, t.owner_password), slot_step = s.slot_step, booking_days = s.booking_days, updated_at = now()

@@ -40,9 +40,9 @@ function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }
         <h1 className="pk-title">CREA TU BARBERÍA</h1>
         <label>Nombre de la barbería<input value={form.shopName} maxLength={60} onChange={(e) => setForm({ ...form, shopName: e.target.value })} placeholder="Ej: Barbería Don Pepe" required autoFocus /></label>
         <label>Ciudad<input value={form.city} maxLength={60} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Ej: Los Ángeles" /></label>
-        <label>Tu correo<input type="email" autoComplete="email" value={form.email} maxLength={160} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></label>
+        <label>Tu correo<input type="email" autoComplete="email" value={form.email} maxLength={160} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="tu@correo.cl" required /></label>
         <label>Contraseña<input type="password" autoComplete="new-password" value={form.password} minLength={8} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="mínimo 8 caracteres" required /></label>
-        <label className="pk-inline"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /> Acepto la <a href="/privacidad" target="_blank">política de privacidad</a> y que, después de los 3 días de prueba, la barbería se suspende si no elijo un plan.</label>
+        <label className="pk-consent"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /><span>Acepto la <a href="/privacidad" target="_blank">política de privacidad</a> y que, después de los 3 días de prueba, la barbería se suspende si no elijo un plan.</span></label>
         <button className="pk-btn wide" disabled={busy || !form.accept}>{busy ? "Creando…" : "Crear mi barbería"}</button>
         <p className="pk-hint">Sin tarjeta. Después eliges un plan: Mensual $29.990, Semestral $89.990 o Anual $129.990.</p>
         {error && <p className="pk-error">{error}</p>}
@@ -427,7 +427,7 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
           <div className="pk-card">
             <p className="pk-hint">Se borran para siempre tus barberos, servicios, fotos y reservas. Si tienes una suscripción activa, cancélala primero en «Plan y pago». Para confirmar escribe <b>{s.slug}</b>.</p>
             <label>Escribe {s.slug}<input value={confirmSlug} onChange={(e) => setConfirmSlug(e.target.value.trim())} autoComplete="off" /></label>
-            <button type="button" className="pk-btn ghost danger" disabled={confirmSlug !== s.slug} onClick={() => { if (!confirm("¿Borrar tu barbería y todos sus datos? No se puede deshacer.")) return; setDeleteError(""); api("/api/admin", { action: "deleteShop", confirm: confirmSlug }).then(onDeleted).catch((e) => setDeleteError(e instanceof Error ? e.message : "No se pudo borrar.")); }}><Trash2 size={16} /> Borrar mi barbería</button>
+            <button type="button" className="pk-btn ghost danger" disabled={confirmSlug !== s.slug} onClick={() => { if (!confirm("¿Borrar tu barbería y todos sus datos? No se puede deshacer.")) return; setDeleteError(""); api("/api/admin", { action: "deleteShop", confirm: confirmSlug }).then(() => { window.location.href = "/"; }).catch((e) => setDeleteError(e instanceof Error ? e.message : "No se pudo borrar.")); }}><Trash2 size={16} /> Borrar mi barbería</button>
             {deleteError && <p className="pk-error">{deleteError}</p>}
           </div>
         </>

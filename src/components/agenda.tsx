@@ -153,7 +153,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
         )}
         {doneCount > 0 && (
           <button type="button" className={`ag-done-toggle ${showDone ? "on" : ""}`} aria-pressed={showDone} onClick={() => setShowDone(!showDone)}>
-            {showDone ? `Ocultar realizadas (${doneCount})` : `Ver realizadas (${doneCount})`}
+            {showDone ? `Ocultar (${doneCount})` : `Ver realizadas (${doneCount})`}
           </button>
         )}
       </div>

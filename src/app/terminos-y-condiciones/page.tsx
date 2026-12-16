@@ -48,20 +48,20 @@ export default function TermsPage() {
         <h3>Prueba gratis</h3>
         <p>Al crear tu barbería tienes <strong>{TRIAL_DAYS} días de prueba gratis</strong>, sin ingresar tarjeta. Si al terminar la prueba no tienes un plan pagado, tu barbería queda <strong>suspendida</strong>: tu página muestra “no disponible” y no recibe reservas. Tus datos se conservan y la barbería se reactiva en cuanto pagues un plan. No hay cobro automático al terminar la prueba si no elegiste un plan.</p>
         <h3>Planes y precios</h3>
-        <p>Los planes vigentes son los que se muestran en el panel, en pesos chilenos (CLP), impuestos incluidos. Todos incluyen las mismas funciones:</p>
+        <p>Los planes vigentes son los que se muestran en el panel, en pesos chilenos (CLP), impuestos incluidos. Todos incluyen las mismas funciones; los planes Individual permiten 1 barbero activo y los planes Barbería, barberos ilimitados:</p>
         <div className="lg-wrap">
           <table className="lg-table">
             <thead><tr><th>Plan</th><th>Precio</th><th>Se cobra</th></tr></thead>
             <tbody>
               {PLANS.map((plan) => (
-                <tr key={plan.id}><td>{plan.label}</td><td>{formatCLP(plan.price)}</td><td>{plan.every}{plan.months > 1 ? ` (equivale a ${formatCLP(Math.round(plan.price / plan.months))} al mes)` : ""}</td></tr>
+                <tr key={plan.id}><td>{plan.label}</td><td>{formatCLP(plan.price)}</td><td>{plan.every}{plan.months > 1 ? ` (equivale a ${formatCLP(Math.round(plan.price / plan.months))} al mes)` : ""}{plan.maxBarbers ? ` · ${plan.maxBarbers} barbero activo` : ""}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
         <h3>Cómo se cobra</h3>
         <ul>
-          <li>El pago es con tarjeta mediante <strong>Mercado Pago Suscripciones</strong>: se cobra al inicio de cada período (cada mes en el plan Mensual, cada 6 meses en el Semestral, cada 12 meses en el Anual) y se <strong>renueva automáticamente</strong> hasta que canceles. {P} no ve ni guarda los datos de tu tarjeta.</li>
+          <li>El pago es con tarjeta mediante <strong>Mercado Pago Suscripciones</strong>: se cobra al inicio de cada período (cada mes en los planes Mensual, cada 6 meses en los Semestral y cada 12 meses en los Anual, tanto Individual como Barbería) y se <strong>renueva automáticamente</strong> hasta que canceles. {P} no ve ni guarda los datos de tu tarjeta.</li>
           <li>Si pagas durante la prueba gratis, tu período pagado empieza cuando termina la prueba: no pierdes días de prueba.</li>
           <li>Si un cobro de renovación es rechazado, Mercado Pago lo reintenta y tu barbería sigue activa hasta {GRACE_DAYS} días después del fin del período pagado. Si no se logra cobrar, la barbería queda suspendida hasta que pagues.</li>
           <li>Para cambiar de plan, cancela la suscripción actual y elige el nuevo desde el panel.</li>

@@ -25,6 +25,8 @@ export async function availability(opts: { barber: Barber; duration: number; dat
   const now = nowInChile();
   if (date < now.date || date > addDays(now.date, opts.bookingDays)) return { closed: true, slots: [] };
   const run = async <T,>(sql: string, params: unknown[]) => (opts.client ? (await opts.client.query(sql, params)).rows : await q(sql, params)) as T[];
+  // Holds waiting for their deposit (abono) more than 15 minutes give the slot back first.
+  await run("update bm_bookings set status = 'cancelada', deposit_status = 'expired' where shop_id = $1 and barber_id = $2 and day = $3::date and status = 'pendiente_pago' and hold_until < now() returning id", [barber.shopId, barber.id, date]);
   const blockRows = await run<Record<string, unknown>>(
     "select barber_id, to_char(start_date,'YYYY-MM-DD') s, to_char(end_date,'YYYY-MM-DD') e, start_time, end_time from bm_blocks where start_date <= $1 and end_date >= $1 and shop_id = $3 and (barber_id is null or barber_id = $2)",
     [date, barber.id, barber.shopId],

@@ -170,12 +170,14 @@ export function SendConfirmation({ booking, address }: { booking: Booking; addre
   );
 }
 
-const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada" } as const;
+const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada", pendiente_pago: "Esperando abono" } as const;
+const PAY = { efectivo: "efectivo", transferencia: "transferencia", tarjeta: "tarjeta", otro: "otro medio" } as const;
 /**
  * onConfirm marks the booking confirmed (server). The "Confirmar por WhatsApp" tap first opens the confirming
  * person's own WhatsApp on the client's chat with the text ready to send: the platform itself sends nothing.
  */
-export function BookingList({ bookings, onStatus, onDelete, onConfirm, onClient, showBarber, empty, address = "" }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; onClient?: (b: Booking) => void; showBarber: boolean; empty: string; address?: string }) {
+export function BookingList({ bookings, onStatus, onDelete, onConfirm, onClient, showBarber, empty, address = "", rewards = [] }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; onClient?: (b: Booking) => void; showBarber: boolean; empty: string; address?: string;
+  /** Phones whose next cut is free (tarjeta de sellos). */ rewards?: string[] }) {
   if (!bookings.length) return <p className="pk-muted pk-empty">{empty}</p>;
   const days = [...new Set(bookings.map((b) => b.date))];
   return (
@@ -195,13 +197,24 @@ export function BookingList({ bookings, onStatus, onDelete, onConfirm, onClient,
                   ? <em className="pk-wa-ok"><CheckCircle2 size={13} aria-hidden="true" /> Confirmada{b.confirmChannel === "whatsapp" ? " · enviada por WhatsApp" : ""}</em>
                   : <em className="pk-pending">Pendiente de confirmar</em>)}
                 {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ El cliente confirmó por WhatsApp</em>}
+                {b.rsvp === "voy" && b.status === "confirmada" && <em className="pk-wa-ok pk-voy">👍 El cliente confirmó que va</em>}
+                {b.rsvp === "cancelo" && b.status === "cancelada" && <em className="pk-pending">Canceló el cliente desde su enlace</em>}
+                {b.status === "pendiente_pago" && <em className="pk-pending">Esperando abono de {price(b.depositAmount ?? 0)} · se libera sola si no paga en 15 min</em>}
+                {(b.depositStatus === "paid" || b.depositStatus === "paid_late") && <em className="pk-wa-ok">💳 Abono pagado {price(b.depositAmount ?? 0)}{b.depositStatus === "paid_late" ? " (llegó tarde: revisar)" : ""}</em>}
+                {b.status === "confirmada" && b.phone && rewards.includes(b.phone) && <em className="pk-gift">🎁 Este corte es gratis (sellos)</em>}
+                {b.status === "realizada" && (b.payMethod
+                  ? <em className="pk-paid">{b.freeReward ? "🎁 Gratis (sellos) · " : ""}Pagó {price(b.charged ?? b.price)} en {PAY[b.payMethod]}{b.tip ? ` · propina ${price(b.tip)}` : ""}{b.productsTotal ? ` · productos ${price(b.productsTotal)}` : ""}</em>
+                  : <em className="pk-muted pk-paid">Sin pago registrado</em>)}
                 {b.status === "confirmada" && b.code && b.phone && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} />}
               </div>
               <div className="pk-booking-actions">
                 {b.status === "confirmada" && onConfirm && !b.barberConfirmed && b.phone && <button type="button" className="pk-btn small pk-confirm" data-wa={confirmHref(b, address)} onClick={() => { openWa(confirmHref(b, address)); onConfirm(b.id); }}><WhatsAppIcon size={15} /> Confirmar por WhatsApp</button>}
                 {b.status === "confirmada" && <button type="button" className={`pk-btn small ${onConfirm && !b.barberConfirmed ? "ghost" : ""}`} onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}
                 {b.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Cancelar la cita de ${b.name}?`)) onStatus(b.id, "cancelada"); }}>Cancelar</button>}
-                {b.status !== "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onStatus(b.id, "confirmada")}>Reactivar</button>}
+                {b.status === "realizada" && <button type="button" className="pk-btn small ghost" onClick={() => onStatus(b.id, "realizada")}>{b.payMethod ? "Editar pago" : "Anotar pago"}</button>}
+                {b.status === "pendiente_pago" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Confirmar la cita de ${b.name} sin el abono?`)) onStatus(b.id, "confirmada"); }}>Confirmar sin abono</button>}
+                {b.status === "pendiente_pago" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Cancelar la cita de ${b.name}?`)) onStatus(b.id, "cancelada"); }}>Cancelar</button>}
+                {(b.status === "realizada" || b.status === "cancelada") && <button type="button" className="pk-btn small ghost" onClick={() => { if (b.status !== "realizada" || confirm("¿Reactivar? Se borra el pago y los productos anotados.")) onStatus(b.id, "confirmada"); }}>Reactivar</button>}
                 {onDelete && b.status === "cancelada" && <button type="button" className="pk-icon" aria-label="Eliminar" onClick={() => { if (confirm("¿Eliminar esta reserva para siempre?")) onDelete(b.id); }}><Trash2 size={16} /></button>}
               </div>
             </article>

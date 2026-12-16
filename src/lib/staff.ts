@@ -2,6 +2,7 @@
 // slots for the picker, the day-before reminders, client cards (history + private notes) and earnings.
 // Every function is scoped to one shop; barberId (when given) limits it to that barber's own bookings.
 import { availability } from "./availability";
+import { stampState } from "./caja";
 import { BOOKING_COLS, bookingFrom, getBarber } from "./data";
 import { q, tx } from "./db";
 import { text, toMobile } from "./http";
@@ -132,7 +133,7 @@ export function clientKey(phone: unknown, name: unknown) {
   return n.length >= 2 ? { key: `nombre:${n}`, phone: "", name: n } : null;
 }
 
-export async function clientProfile(shopId: number, phone: unknown, name: unknown) {
+export async function clientProfile(shopId: number, phone: unknown, name: unknown, stampsEvery = 0) {
   const who = clientKey(phone, name);
   if (!who) return "Cliente no encontrado.";
   const rows = who.phone
@@ -142,8 +143,10 @@ export async function clientProfile(shopId: number, phone: unknown, name: unknow
   const [note] = await q<{ note: string; updated_at: Date }>("select note, updated_at from bm_client_notes where shop_id = $1 and client_key = $2", [shopId, who.key]);
   const done = visits.filter((v) => v.status === "realizada");
   const today = todayInChile();
+  const stamps = who.phone ? await stampState(shopId, stampsEvery, who.phone) : null;
   return {
     key: who.key,
+    stamps,
     name: visits[0]?.name ?? text(name, 100),
     phone: who.phone,
     note: note?.note ?? "",
@@ -151,7 +154,7 @@ export async function clientProfile(shopId: number, phone: unknown, name: unknow
     visits,
     stats: {
       done: done.length,
-      spent: done.reduce((sum, v) => sum + v.price, 0),
+      spent: done.reduce((sum, v) => sum + (v.charged ?? v.price) + (v.tip ?? 0) + (v.productsTotal ?? 0), 0),
       cancelled: visits.filter((v) => v.status === "cancelada").length,
       lastVisit: done[0]?.date ?? visits.find((v) => v.date <= today && v.status !== "cancelada")?.date ?? null,
       next: [...visits].reverse().find((v) => v.date >= today && v.status === "confirmada") ?? null,
@@ -172,45 +175,6 @@ export async function saveClientNote(shopId: number, phone: unknown, name: unkno
   await q(`insert into bm_client_notes (shop_id, client_key, note) values ($1, $2, $3)
            on conflict (shop_id, client_key) do update set note = excluded.note, updated_at = now()`, [shopId, who.key, value]);
   return null;
-}
-
-// ——— Mis ganancias ———
-export type Totals = { total: number; count: number };
-const mondayOf = (date: string) => addDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
-
-/**
- * Totals of bookings marked "Realizada" (their service price): today, this week (Mon–today), this month and
- * last month, top services this month, and per barber (owner). Plus past bookings still not marked.
- */
-export async function earnings(shopId: number, barberId?: number) {
-  const today = todayInChile();
-  const week = mondayOf(today);
-  const month = `${today.slice(0, 8)}01`;
-  const prevMonth = `${addDays(month, -1).slice(0, 8)}01`;
-  const from = [week, prevMonth].sort()[0];
-  const params: unknown[] = [shopId, from, today, week, month];
-  const mine = barberId !== undefined ? (params.push(barberId), "and barber_id = $6::int") : "";
-  const sums = `coalesce(sum(price) filter (where day = $3::date), 0)::int day_total, count(*) filter (where day = $3::date)::int day_count,
-    coalesce(sum(price) filter (where day >= $4::date), 0)::int week_total, count(*) filter (where day >= $4::date)::int week_count,
-    coalesce(sum(price) filter (where day >= $5::date), 0)::int month_total, count(*) filter (where day >= $5::date)::int month_count,
-    coalesce(sum(price) filter (where day < $5::date), 0)::int prev_total, count(*) filter (where day < $5::date)::int prev_count`;
-  const base = `from bm_bookings where shop_id = $1 and status = 'realizada' and day between $2::date and $3::date and $4::date is not null and $5::date is not null ${mine}`;
-  const [totals] = await q<Record<string, number>>(`select ${sums} ${base}`, params);
-  const top = await q<{ name: string; count: number; total: number }>(
-    `select service_name as name, count(*)::int count, sum(price)::int total ${base} and day >= $5::date group by service_name order by count(*) desc, sum(price) desc limit 5`, params);
-  const perBarber = barberId !== undefined ? [] : await q<Record<string, number | string>>(
-    `select barber_id, max(barber_name) as name, ${sums} ${base} group by barber_id order by month_total desc`, params);
-  const [unmarked] = await q<{ n: number }>(
-    `select count(*)::int n from bm_bookings where shop_id = $1 and status = 'confirmada' and day >= $2::date and day < $3::date ${barberId !== undefined ? "and barber_id = $4::int" : ""}`,
-    barberId !== undefined ? [shopId, month, today, barberId] : [shopId, month, today]);
-  const pick = (r: Record<string, number | string> | undefined, k: string): Totals => ({ total: Number(r?.[`${k}_total`]) || 0, count: Number(r?.[`${k}_count`]) || 0 });
-  return {
-    today, weekStart: week, monthStart: month,
-    day: pick(totals, "day"), week: pick(totals, "week"), month: pick(totals, "month"), prevMonth: pick(totals, "prev"),
-    topServices: top.map((t) => ({ name: t.name, count: Number(t.count), total: Number(t.total) })),
-    perBarber: perBarber.map((r) => ({ barberId: Number(r.barber_id), name: String(r.name), day: pick(r, "day"), week: pick(r, "week"), month: pick(r, "month") })),
-    unmarked: Number(unmarked?.n) || 0,
-  };
 }
 
 /** Tomorrow's bookings still to remind (with phone, active), per barber: for the evening push. */

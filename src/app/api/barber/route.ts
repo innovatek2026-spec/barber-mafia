@@ -7,7 +7,9 @@ import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
-import { clientProfile, earnings, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
+import { completeBooking, earningsData, listProducts, lostClients, markInvited, rewardPhones } from "@/lib/caja";
+import { expireHolds } from "@/lib/deposit";
+import { clientProfile, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
 import { addDays, todayInChile } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -17,15 +19,18 @@ export async function GET() {
   if (!ctx) return fail("Inicia sesión.", 401);
   const { shop, barber } = ctx;
   const today = todayInChile();
-  const [blocks, bookings, [latest], services] = await Promise.all([
+  await expireHolds(null, shop.id).catch(() => 0);
+  const [blocks, bookings, [latest], services, products, rewards] = await Promise.all([
     getBlocks(shop.id, today, addDays(today, 400), barber.id),
     // From two weeks back: the agenda shows the past days of the week too.
     getBookings(shop.id, addDays(today, -14), addDays(today, 120), barber.id),
     q<{ id: number }>("select coalesce(max(id), 0)::int id from bm_bookings where shop_id = $1 and barber_id = $2", [shop.id, barber.id]),
     getServices(shop.id, true),
+    listProducts(shop.id, true),
+    rewardPhones(shop.id, shop.stampsEvery),
   ]);
   return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady(),
-    slotStep: shop.slotStep, services: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })) });
+    slotStep: shop.slotStep, services: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })), products, rewards, stampsEvery: shop.stampsEvery });
 }
 
 export async function POST(request: Request) {
@@ -35,7 +40,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body) return fail("Solicitud no válida.");
   // Read-only tools keep working while the shop is suspended.
-  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword", "slots", "clientProfile", "earnings"];
+  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword", "slots", "clientProfile", "earnings", "lostClients"];
   if (isSuspended(shop) && !free.includes(String(body.action))) return fail("La barbería tiene el plan suspendido. Avísale al dueño.", 403);
   let error: string | null = null;
   switch (body.action) {
@@ -89,14 +94,23 @@ export async function POST(request: Request) {
       error = await markReminded(shop.id, idOf(body.id), barber.id);
       break;
     case "clientProfile": {
-      const result = await clientProfile(shop.id, body.phone, body.name);
+      const result = await clientProfile(shop.id, body.phone, body.name, shop.stampsEvery);
       return typeof result === "string" ? fail(result, 404) : ok(result);
     }
     case "saveClientNote":
       error = await saveClientNote(shop.id, body.phone, body.name, body.note);
       break;
     case "earnings":
-      return ok(await earnings(shop.id, barber.id));
+      return ok(await earningsData(shop.id, barber.id));
+    case "completeBooking": {
+      const result = await completeBooking(shop, idOf(body.id), body, barber.id);
+      return typeof result === "string" ? fail(result) : ok(result);
+    }
+    case "lostClients":
+      return ok(await lostClients(shop.id, body.days, barber.id));
+    case "markInvited":
+      error = await markInvited(shop.id, body.phone, barber.id);
+      break;
     case "setPassword": {
       const password = text(body.password, 200);
       if (password.length < 6) error = "Usa al menos 6 caracteres.";

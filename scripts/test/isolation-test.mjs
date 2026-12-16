@@ -139,7 +139,10 @@ async function main() {
   check("landing: 'Ver demo en vivo' → /barber-mafia", html.includes("Ver demo en vivo") && html.includes('href="/barber-mafia"'));
   check("landing: product video (muted, playsinline, loop) with poster", /<video[^>]*demo-producto\.mp4/.test(html) && /playsInline|playsinline/.test(html) && html.includes("demo-producto.webp"));
   check("landing: FAQ section and 'IVA incluido'", html.includes("PREGUNTAS FRECUENTES") && html.includes("Precios finales, IVA incluido"));
-  check("landing: savings shown (Anual 64%, 'Más conveniente')", html.includes("Más conveniente") && html.includes("(64%)") && html.includes("(50%)"));
+  // Prices from Cristian (2026-12-16): Individual 19.990 / 99.990 / 179.990, Barbería 39.990 / 149.990 / 269.990.
+  check("landing: both plan tiers with their prices", ["$19.990", "$99.990", "$179.990", "$39.990", "$149.990", "$269.990"].every((p) => html.includes(p)) && html.includes("Barberos ilimitados") && html.includes("1 barbero"));
+  check("landing: savings vs. the same tier's monthly (Individual $19.950 / $59.890, Barbería $89.950 / $209.890) and 'Más conveniente'",
+    html.includes("Más conveniente") && ["Ahorras $19.950 (17%)", "Ahorras $59.890 (25%)", "Ahorras $89.950 (37%)", "Ahorras $209.890 (44%)"].every((t) => html.includes(t)), ["$19.950", "$59.890", "$89.950", "$209.890"].map((t) => html.includes(t)));
   check("landing: WhatsApp contact buttons (wa.me/56940715343 with text)", html.includes("https://wa.me/56940715343?text=Hola%2C%20quiero%20saber"));
   const video = await fetch(`${BASE}/landing/demo-producto.mp4`, { method: "HEAD" });
   check("landing video file served", video.status === 200);

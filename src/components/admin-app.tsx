@@ -6,17 +6,20 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Camera, LogOut, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } from "./panel-kit";
 import { PlanTab, type BillingInfo } from "./plan-tab";
+import { formatCLP, plansSummary, PRICES } from "@/lib/plans";
 import { LegalLinks } from "./legal";
-import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
+import type { Barber, Block, Booking, Product, Schedule, Service, Settings } from "@/lib/types";
+import { CashView, DepositSettings, InstagramCard, LostClientsView, StampsSettings, type DepositInfo } from "./caja-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
-type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo };
+type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
+  products: Product[]; rewards: string[]; deposit: DepositInfo };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
-type Tab = "agenda" | "reservas" | "ganancias" | "barberos" | "servicios" | "barberia" | "plan";
-const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", ganancias: "Ganancias", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
+type Tab = "agenda" | "reservas" | "caja" | "ganancias" | "clientes" | "barberos" | "servicios" | "barberia" | "plan";
+const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", caja: "Caja", ganancias: "Ganancias", clientes: "Clientes", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
 
 export default function AdminApp({ signup = false }: { signup?: boolean }) {
   const [auth, setAuth] = useState<Auth | null>(null);
@@ -57,7 +60,7 @@ function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }
         <label>Contraseña<input type="password" autoComplete="new-password" value={form.password} minLength={8} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="mínimo 8 caracteres" required /></label>
         <label className="pk-consent"><input type="checkbox" checked={form.accept} onChange={(e) => setForm({ ...form, accept: e.target.checked })} /><span>Acepto los <a href="/terminos-y-condiciones" target="_blank" rel="noopener">Términos y condiciones</a> y la <a href="/politica-de-privacidad" target="_blank" rel="noopener">Política de privacidad</a>, y que después de los 3 días de prueba la barbería se suspende si no elijo un plan (ver <a href="/devoluciones" target="_blank" rel="noopener">devoluciones y retracto</a>).</span></label>
         <button className="pk-btn wide" disabled={busy || !form.accept}>{busy ? "Creando…" : "Crear mi barbería"}</button>
-        <p className="pk-hint">Sin tarjeta. Después eliges un plan: Mensual $29.990, Semestral $89.990 o Anual $129.990.</p>
+        <p className="pk-hint">Sin tarjeta. Después eliges un plan (IVA incluido): {plansSummary(formatCLP)}.</p>
         {error && <p className="pk-error">{error}</p>}
         <button type="button" className="pk-link" onClick={onLogin}>Ya tengo una barbería: ingresar</button>
         <Link href="/" className="pk-back">← Volver</Link>
@@ -199,19 +202,22 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       {!data.settings.emailVerified && <VerifyEmail data={data} post={post} onDone={() => { say("Correo verificado · tu página ya está publicada"); void refresh(); }} />}
       {(welcome || data.barbers.length === 0) && <Onboarding data={data} link={link} go={setTab} />}
       <nav className="pk-tabs">
-        {(["agenda", "reservas", "ganancias", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
+        {(["agenda", "reservas", "caja", "ganancias", "clientes", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
           <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => { if (t === "agenda") setPast(false); setTab(t); }}>{TAB_LABEL[t]}</button>
         ))}
       </nav>
-      {tab === "agenda" && <AgendaTab data={data} past={past} act={safe} onConfirm={confirmOne} setSheet={setSheet} sheet={sheet} refresh={refresh} />}
-      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />}
+      {tab === "agenda" && <AgendaTab data={data} past={past} act={(body, done) => (body.action === "setBookingStatus" && body.status === "realizada" ? setSheet({ kind: "complete", bookingId: Number(body.id) }) : safe(body, done))} onConfirm={confirmOne} setSheet={setSheet} sheet={sheet} refresh={refresh} />}
+      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={(body, done) => (body.action === "setBookingStatus" && body.status === "realizada" ? setSheet({ kind: "complete", bookingId: Number(body.id) }) : safe(body, done))} onConfirm={confirmOne} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />}
+      {tab === "caja" && <CashView post={post} products={data.products} barbers={data.barbers.map((x) => ({ id: x.id, name: x.name }))} today={data.today} stamp={data.bookings.filter((x) => x.status === "realizada").length} onChanged={() => void refresh()} say={say} />}
       {tab === "ganancias" && <EarningsView post={post} owner stamp={data.bookings.filter((b) => b.status === "realizada").length} />}
+      {tab === "clientes" && <LostClientsView post={post} shopName={data.settings.shopName} slug={data.settings.slug} showBarber say={say} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
       {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}
       {tab === "plan" && <PlanTab data={data} act={act} say={say} />}
       <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services.filter((s) => s.active)} barbers={data.barbers.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
-        bookings={data.bookings} today={data.today} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} after={(msg) => { say(msg); void refresh(); }} say={say} />
+        bookings={data.bookings} today={data.today} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} after={(msg) => { say(msg); void refresh(); }} say={say}
+        products={data.products} rewards={data.rewards} stampsOn={data.settings.stampsEvery > 0} />
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );
@@ -287,7 +293,7 @@ function BookingsTab({ data, past, setPast, act, onConfirm, onClient }: { data: 
         </select>
         <label className="pk-inline"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Ver canceladas</label>
       </div>
-      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} onClient={onClient} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
+      <BookingList bookings={list} showBarber rewards={data.rewards} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} onClient={onClient} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
     </section>
@@ -317,8 +323,8 @@ function AgendaTab({ data, past, act, onConfirm, sheet, setSheet, refresh }: { d
         <Agenda key={barber} bookings={data.bookings} blocks={data.blocks} today={data.today} columns={shown.map((b) => ({ id: b.id, name: b.name, schedule: b.schedule }))} onOpen={(b) => setOpenId(b.id)}
           onSlot={suspended ? undefined : (barberId, date, time) => setSheet({ kind: "slot", barberId, date, time })} ghost={sheet?.kind === "slot" ? sheet : null} />
       )}
-      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={address} showBarber onConfirm={onConfirm}
-        onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
+      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={address} showBarber rewards={data.rewards} onConfirm={onConfirm}
+        onStatus={(id, status) => { if (status === "realizada") setOpenId(null); act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada"); }}
         onDelete={(id) => { setOpenId(null); act({ action: "deleteBooking", id }, "Reserva eliminada"); }}
         onMove={(b) => { setOpenId(null); setSheet({ kind: "move", bookingId: b.id }); }}
         onClient={(b) => { setOpenId(null); setSheet({ kind: "client", phone: b.phone, name: b.name }); }} />}
@@ -355,14 +361,14 @@ function PhotoField({ url, onChange, round }: { url: string; onChange: (v: { id:
   );
 }
 
-type BarberForm = { id: number; name: string; specialty: string; bio: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; phone: string; password: string; hasLogin: boolean };
+type BarberForm = { id: number; name: string; specialty: string; bio: string; photoId: number | null; photo: string; active: boolean; schedule: Schedule; email: string; phone: string; password: string; hasLogin: boolean; commission: number };
 const defaultSchedule = (): Schedule => Array.from({ length: 7 }, (_, i) => ({ open: i !== 0, start: "10:00", end: "20:00", breaks: [] }));
 
 function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
   const [edit, setEdit] = useState<BarberForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", bio: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", phone: "", password: "", hasLogin: false }); window.scrollTo({ top: 0 }); };
+  const open = (b?: Barber) => { setError(""); setEdit(b ? { ...b, password: "", schedule: b.schedule.map((d) => ({ ...d, breaks: d.breaks.map((x) => ({ ...x })) })) } : { id: 0, name: "", specialty: "", bio: "", photoId: null, photo: "", active: true, schedule: defaultSchedule(), email: "", phone: "", password: "", hasLogin: false, commission: 50 }); window.scrollTo({ top: 0 }); };
   async function save() {
     if (!edit) return;
     const phone = edit.phone.trim() ? toChileMobile(edit.phone) : "";
@@ -372,8 +378,12 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
     catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
     setBusy(false);
   }
+  const limit = data.billing.barberLimit;
+  const activeOthers = (id: number) => data.barbers.filter((b) => b.active && b.id !== id).length;
+  const full = Boolean(limit && activeOthers(0) >= limit.max);
   if (edit) {
     const blocks = data.blocks.filter((b) => b.barberId === edit.id);
+    const cantActivate = Boolean(limit && activeOthers(edit.id) >= limit.max);
     return (
       <section className="pk-section">
         <div className="pk-edit-head"><h2>{edit.id ? `Editar a ${edit.name}` : "Nuevo barbero"}</h2><button type="button" className="pk-icon" aria-label="Cerrar" onClick={() => setEdit(null)}><X size={20} /></button></div>
@@ -383,7 +393,10 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
           <label>Especialidad<input value={edit.specialty} maxLength={60} onChange={(e) => setEdit({ ...edit, specialty: e.target.value })} placeholder="Ej: Fades y color" /></label>
           <label>Sobre el barbero<textarea className="pk-textarea" rows={2} value={edit.bio} maxLength={280} onChange={(e) => setEdit({ ...edit, bio: e.target.value })} placeholder="Ej: 8 años de experiencia, especialista en degradados" /></label>
           <label>WhatsApp del barbero <span className="pk-muted">(opcional)</span><input name="barberPhone" type="tel" inputMode="tel" value={edit.phone} maxLength={30} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="+56 9 1234 5678" /></label>
-          <label className="pk-inline"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Activo (aparece para reservar)</label>
+          <label>Comisión del barbero (%)<input inputMode="numeric" value={String(edit.commission)} maxLength={3} onChange={(e) => setEdit({ ...edit, commission: Math.min(100, Number(e.target.value.replace(/\D/g, "")) || 0) })} /></label>
+          <p className="pk-hint">Lo que se lleva de cada servicio que cobra (la Caja calcula su parte y la del local).</p>
+          <label className="pk-inline"><input type="checkbox" checked={edit.active} disabled={cantActivate && !edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Activo (aparece para reservar)</label>
+          {cantActivate && <p className="pk-hint pk-limit">Tu plan {limit?.plan} permite {limit?.max} barbero activo. Para activar más barberos, cámbiate a un plan <b>Barbería</b> (barberos ilimitados) en «Plan y pago».</p>}
         </div>
         <h3 className="pk-sub">Horario semanal</h3>
         <div className="pk-card"><ScheduleEditor value={edit.schedule} onChange={(schedule) => setEdit({ ...edit, schedule })} /></div>
@@ -424,7 +437,13 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
           </article>
         ))}
       </div>
-      <button type="button" className="pk-btn wide" onClick={() => open()}><Plus size={18} /> Agregar barbero</button>
+      {full ? (
+        <div className="pk-card pk-limit-card">
+          <strong>Tu plan {limit?.plan} es para {limit?.max} barbero</strong>
+          <p className="pk-hint">Para sumar más barberos a tu equipo, cámbiate a un plan <b>Barbería</b> (barberos ilimitados, desde {formatCLP(PRICES.barberia.mensual)} al mes) en «Plan y pago».</p>
+          <button type="button" className="pk-btn wide" disabled><Plus size={18} /> Agregar barbero</button>
+        </div>
+      ) : <button type="button" className="pk-btn wide" onClick={() => open()}><Plus size={18} /> Agregar barbero</button>}
     </section>
   );
 }
@@ -514,6 +533,12 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
         {error && <p className="pk-error">{error}</p>}
         <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { const whatsapp = toChileMobile(form.whatsapp); if (!whatsapp) { setError(form.whatsapp.trim() ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291)."); return; } setForm((f) => ({ ...f, whatsapp })); setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form, whatsapp }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
       </div>
+      <h3 className="pk-sub">Pon tu link en Instagram</h3>
+      <InstagramCard link={link} instagram={s.instagram} />
+      <h3 className="pk-sub">Fidelización</h3>
+      <StampsSettings every={s.stampsEvery} act={act} />
+      <h3 className="pk-sub">Abono al reservar <span className="pk-muted">(opcional)</span></h3>
+      <DepositSettings info={data.deposit} act={act} samplePrice={data.services.find((x) => x.active)?.price ?? 10000} />
       <h3 className="pk-sub">Cierres de la barbería (feriados, vacaciones)</h3>
       <div className="pk-card">
         <BlocksEditor blocks={data.blocks.filter((b) => b.barberId === null)} today={data.today} label="Sin cierres." onAdd={(b) => act({ action: "addBlock", barberId: null, ...b }, "Cierre agregado")} onDelete={(id) => act({ action: "deleteBlock", id }, "Cierre quitado")} />

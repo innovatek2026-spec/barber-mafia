@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -227,9 +227,72 @@ create table if not exists bm_auth_failures (
   at timestamptz not null default now()
 );
 create index if not exists bm_auth_failures_key on bm_auth_failures (scope, ident, at);
+
+-- v4: caja y comisiones. When a booking is marked "Realizada": how it was paid, what was charged (default the
+-- service price), the tip, and the barber's commission % at that moment (so changing it later keeps history).
+alter table bm_barbers add column if not exists commission int not null default 50;
+alter table bm_bookings add column if not exists pay_method text;
+alter table bm_bookings add column if not exists charged int;
+alter table bm_bookings add column if not exists tip int not null default 0;
+alter table bm_bookings add column if not exists commission_pct int;
+alter table bm_bookings add column if not exists done_at timestamptz;
+-- v4: tarjeta de sellos ("cada N cortes, 1 gratis"; 0 = off). free_reward = this visit was the free one.
+alter table bm_shops add column if not exists stamps_every int not null default 0;
+alter table bm_bookings add column if not exists free_reward boolean not null default false;
+-- v4: abono al reservar, paid with Mercado Pago straight into the shop's own account (token AES-GCM, lib/secret-box).
+alter table bm_shops add column if not exists deposit_mode text not null default 'off';
+alter table bm_shops add column if not exists deposit_value int not null default 0;
+alter table bm_shops add column if not exists mp_token_enc text;
+alter table bm_shops add column if not exists mp_user_id text not null default '';
+alter table bm_shops add column if not exists mp_nickname text not null default '';
+alter table bm_shops add column if not exists mp_live boolean not null default true;
+alter table bm_shops add column if not exists mp_connected_at timestamptz;
+alter table bm_bookings add column if not exists deposit_amount int not null default 0;
+alter table bm_bookings add column if not exists deposit_status text not null default 'none';
+alter table bm_bookings add column if not exists hold_until timestamptz;
+alter table bm_bookings add column if not exists mp_payment_id text;
+alter table bm_bookings drop constraint if exists bm_bookings_status_check;
+alter table bm_bookings add constraint bm_bookings_status_check check (status in ('confirmada', 'realizada', 'cancelada', 'pendiente_pago'));
+-- v4: confirmar asistencia (client's own link: "Voy" / "Cancelar"), separate from the card code.
+alter table bm_bookings add column if not exists rsvp_token text;
+update bm_bookings set rsvp_token = substr(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 1, 32) where rsvp_token is null;
+alter table bm_bookings alter column rsvp_token set default substr(replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''), 1, 32);
+create unique index if not exists bm_bookings_rsvp on bm_bookings (rsvp_token);
+alter table bm_bookings add column if not exists rsvp text;
+alter table bm_bookings add column if not exists rsvp_at timestamptz;
+-- v4: "Invitar a volver" (clientes que no vuelven), remembered per client next to the private note.
+alter table bm_client_notes add column if not exists invited_at timestamptz;
+-- v4: venta de productos (simple list with optional stock; sales linked to a booking or loose in Caja).
+create table if not exists bm_products (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  name text not null,
+  price int not null,
+  stock int,
+  sort int not null default 0,
+  active boolean not null default true,
+  deleted boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_products_shop on bm_products (shop_id);
+create table if not exists bm_sales (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  booking_id int references bm_bookings(id) on delete cascade,
+  barber_id int references bm_barbers(id) on delete set null,
+  product_id int references bm_products(id) on delete set null,
+  name text not null,
+  unit_price int not null,
+  qty int not null,
+  total int not null,
+  pay_method text not null default 'efectivo',
+  day date not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists bm_sales_shop_day on bm_sales (shop_id, day);
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");
@@ -292,7 +355,7 @@ export async function copyLegacyData(client: PoolClient) {
 }
 
 async function bumpSequences(client: PoolClient) {
-  for (const table of ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_payments"]) {
+  for (const table of ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_payments", "bm_products", "bm_sales"]) {
     const floor = table === "bm_shops" || table === "bm_payments" ? 1 : ID_FLOOR;
     await client.query(`select setval(pg_get_serial_sequence('${table}', 'id'), greatest(coalesce((select max(id) from ${table}), 1), ${floor}))`);
   }

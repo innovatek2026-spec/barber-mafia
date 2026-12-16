@@ -5,7 +5,7 @@ import { LegalLinks } from "@/components/legal";
 import { WhatsAppIcon } from "@/components/whatsapp";
 import { q } from "@/lib/db";
 import { PLATFORM, platformWaLink } from "@/lib/platform";
-import { PLANS, TRIAL_DAYS, formatCLP, planSavings } from "@/lib/plans";
+import { PLANS, PRICES, TIER_LABEL, TRIAL_DAYS, formatCLP, planSavings, type PlanTier } from "@/lib/plans";
 import { DEMO_SHOP_ID, DEMO_SLUG } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
@@ -44,9 +44,9 @@ const FAQ: { q: string; a: string }[] = [
   { q: "¿Necesito saber de computación?", a: "No. Si usas WhatsApp, puedes usarlo. Creas tu barbería con nombre, correo y contraseña, agregas a tus barberos y servicios desde el celular, y compartes tu enlace. Todo está en español y pensado para el teléfono." },
   { q: "¿Mis clientes tienen que descargar algo?", a: "No. Reservan desde el enlace de tu barbería (por ejemplo, en tu Instagram o tu WhatsApp), en el navegador del celular, en 4 pasos y sin crear cuenta. Solo tus barberos usan la app Android, y también pueden entrar desde el navegador." },
   { q: "¿Puedo cancelar cuando quiera?", a: "Sí. Cancelas desde tu panel (Plan y pago › Cancelar suscripción), sin multas. No se hacen más cobros y tu barbería sigue activa hasta el fin del período que ya pagaste." },
-  { q: "¿Cómo pago?", a: "Con tarjeta por Mercado Pago Suscripciones. Se cobra al inicio de cada período (mensual, semestral o anual) y se renueva automáticamente hasta que canceles. Nosotros nunca vemos ni guardamos los datos de tu tarjeta. Los precios son finales, con IVA incluido." },
+  { q: "¿Cómo pago?", a: "Con tarjeta por Mercado Pago Suscripciones. Hay dos planes, Individual (1 barbero) y Barbería (barberos ilimitados), cada uno mensual, semestral o anual. Se cobra al inicio de cada período y se renueva automáticamente hasta que canceles. Nosotros nunca vemos ni guardamos los datos de tu tarjeta. Los precios son finales, con IVA incluido." },
   { q: `¿Qué pasa al terminar la prueba de ${TRIAL_DAYS} días?`, a: `No se cobra nada automáticamente: la prueba no pide tarjeta. Si no eliges un plan, tu barbería queda suspendida (tu página deja de recibir reservas), pero tus datos se guardan y se reactiva apenas pagues un plan.` },
-  { q: "¿Cuántos barberos puedo tener?", a: "Los que quieras. Todos los planes incluyen barberos y reservas ilimitadas, y cada barbero tiene su propia agenda, su horario, sus días libres y su acceso a la app." },
+  { q: "¿Cuántos barberos puedo tener?", a: `Con el plan Barbería (desde ${formatCLP(PRICES.barberia.mensual)} al mes), los que quieras: barberos y reservas ilimitadas, y cada barbero con su propia agenda, horario, días libres y acceso a la app. Si trabajas solo, el plan Individual (desde ${formatCLP(PRICES.individual.mensual)} al mes) incluye todo para 1 barbero activo.` },
   { q: "¿Cómo llegan las confirmaciones a mis clientes?", a: "Desde el WhatsApp de cada barbero. En su app toca «Confirmar por WhatsApp» y se abre el chat del cliente con el mensaje listo: día y hora, servicio, cómo llegar y la tarjeta de su cita. También puede enviar el recordatorio del día anterior con un toque. La plataforma no envía mensajes por su cuenta." },
   { q: "¿Mis datos están seguros?", a: "Sí. Cada barbería está separada de las demás y solo su dueño y sus barberos ven sus reservas. Las contraseñas se guardan cifradas, el acceso se bloquea tras varios intentos fallidos, la conexión es siempre segura (https) y los pagos los procesa Mercado Pago. Tus datos son tuyos: puedes pedir que los borremos cuando quieras." },
 ];
@@ -150,31 +150,37 @@ export default async function Landing() {
 
       <section className="sx-section" id="planes">
         <h2 className="sx-h2">PLANES</h2>
-        <p className="sx-sub">Todos los planes incluyen todo. {`Empiezas con ${TRIAL_DAYS} días gratis y pagas`} con tarjeta por Mercado Pago.</p>
+        <p className="sx-sub">Individual si trabajas solo, Barbería para tu equipo. Ambos incluyen todas las funciones. {`Empiezas con ${TRIAL_DAYS} días gratis y pagas`} con tarjeta por Mercado Pago.</p>
         <p className="sx-iva"><Check size={16} aria-hidden="true" /> Precios finales, IVA incluido</p>
-        <div className="sx-plans">
-          {PLANS.map((plan) => {
-            const save = planSavings(plan);
-            return (
-            <article key={plan.id} className={`sx-plan ${plan.id === "anual" ? "best" : ""}`}>
-              {plan.id === "anual" && <em className="sx-badge">Más conveniente</em>}
-              <h3>{plan.label}</h3>
-              {save.saved > 0 && <p className="sx-was">{formatCLP(save.full)}</p>}
-              <p className="sx-price">{formatCLP(plan.price)}</p>
-              <p className="sx-every">{plan.every}{plan.months > 1 ? ` · ${formatCLP(Math.round(plan.price / plan.months))} al mes` : ""}</p>
-              {save.saved > 0
-                ? <p className="sx-save">Ahorras {formatCLP(save.saved)} ({save.percent}%) vs. {plan.months} meses del plan Mensual</p>
-                : <p className="sx-save plain">Sin permanencia: cancelas cuando quieras</p>}
-              <ul>
-                <li><Check size={16} /> Barberos y reservas ilimitadas</li>
-                <li><Check size={16} /> App Android para barberos</li>
-                <li><Check size={16} /> Confirma por WhatsApp con un toque desde la app del barbero</li>
-              </ul>
-              <Link href="/registro" className="sx-cta small"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span></Link>
-            </article>
-            );
-          })}
-        </div>
+        {(["individual", "barberia"] as PlanTier[]).map((tier) => (
+          <div key={tier} className="sx-tier">
+            <h3 className="sx-tier-title">{TIER_LABEL[tier]} <small>{tier === "individual" ? "Si trabajas solo · 1 barbero" : "Barberos ilimitados · para tu equipo"}</small></h3>
+            <div className="sx-plans">
+              {PLANS.filter((p) => p.tier === tier).map((plan) => {
+                const save = planSavings(plan);
+                const best = plan.id === "anual";
+                return (
+                <article key={plan.id} className={`sx-plan ${best ? "best" : ""}`}>
+                  {best && <em className="sx-badge">Más conveniente</em>}
+                  <h3>{plan.period}</h3>
+                  {save.saved > 0 && <p className="sx-was">{formatCLP(save.full)}</p>}
+                  <p className="sx-price">{formatCLP(plan.price)}</p>
+                  <p className="sx-every">{plan.every}{plan.months > 1 ? ` · ${formatCLP(Math.round(plan.price / plan.months))} al mes` : ""}</p>
+                  {save.saved > 0
+                    ? <p className="sx-save">Ahorras {formatCLP(save.saved)} ({save.percent}%) vs. pagar {plan.months} meses del {TIER_LABEL[tier]} Mensual</p>
+                    : <p className="sx-save plain">Sin permanencia: cancelas cuando quieras</p>}
+                  <ul>
+                    <li><Check size={16} /> {plan.maxBarbers ? `${plan.maxBarbers} barbero · reservas ilimitadas` : "Barberos y reservas ilimitadas"}</li>
+                    <li><Check size={16} /> {plan.maxBarbers ? "Tu agenda en la app Android" : "App Android para cada barbero"}</li>
+                    <li><Check size={16} /> Caja, comisiones, sellos y abono online</li>
+                  </ul>
+                  <Link href="/registro" className="sx-cta small"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span></Link>
+                </article>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         <p className="sx-small center"><Wallet size={14} /> Precios finales en pesos chilenos, IVA incluido. La suscripción se renueva sola; la cancelas desde tu panel.</p>
         <p className="sx-small center"><Link href={`/${DEMO_SLUG}`} className="sx-inline-demo">Ver demo en vivo antes de decidir →</Link></p>
       </section>

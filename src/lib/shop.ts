@@ -1,5 +1,5 @@
 import { q } from "./db";
-import type { PlanStatus, Settings } from "./types";
+import type { DepositMode, PlanStatus, Settings } from "./types";
 import { LEGAL_SLUGS } from "@/lib/legal";
 
 type Row = Record<string, unknown>;
@@ -21,6 +21,10 @@ export const settingsFrom = (row: Row): Settings & { hasPassword: boolean } => (
   exempt: Boolean(row.exempt),
   emailVerified: Boolean(row.email_verified_at) || Boolean(row.exempt),
   hasPassword: Boolean(row.owner_password),
+  stampsEvery: Number(row.stamps_every) || 0,
+  depositMode: (["fixed", "percent"].includes(str(row.deposit_mode)) ? str(row.deposit_mode) : "off") as DepositMode,
+  depositValue: Number(row.deposit_value) || 0,
+  mpConnected: Boolean(row.mp_token_enc),
 });
 
 export async function getShop(id: number) {

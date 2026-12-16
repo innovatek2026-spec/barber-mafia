@@ -53,7 +53,7 @@ export function PlanTab({ data, act, say }: { data: { billing: BillingInfo; sett
                 <input type="radio" name="plan" checked={plan === p.id} onChange={() => setPlan(p.id)} />
                 <strong>{p.label}</strong>
                 <span className="pk-plan-price">{formatCLP(p.price)}</span>
-                <small>{p.every}{p.months > 1 ? ` · ${formatCLP(Math.round(p.price / p.months))}/mes` : ""}</small>
+                <small>{p.every}{p.months > 1 ? ` · ${formatCLP(Math.round(p.price / p.months))}/mes` : ""}{p.maxBarbers ? ` · ${p.maxBarbers} barbero` : ""}</small>
               </label>
             ))}
           </div>
@@ -61,6 +61,7 @@ export function PlanTab({ data, act, say }: { data: { billing: BillingInfo; sett
             <label>Correo de tu cuenta de Mercado Pago<input type="email" value={payer} onChange={(e) => setPayer(e.target.value)} maxLength={160} /></label>
             <button type="button" className="pk-btn wide" disabled={busy || !b.paymentsReady} onClick={() => void checkout()}>{busy ? "Abriendo…" : `Pagar ${formatCLP(planById(plan)?.price ?? 0)} con Mercado Pago`}</button>
             {!b.paymentsReady && <p className="pk-hint">Los pagos en línea aún no están activos. Escríbenos para activar tu plan por transferencia.</p>}
+            {planById(plan)?.maxBarbers && <p className="pk-hint">Los planes Individual son para 1 barbero activo. Si después sumas barberos, cámbiate a un plan Barbería.</p>}
             <p className="pk-hint">Pagas con tarjeta en Mercado Pago y se renueva solo {planById(plan)?.every}. Lo que pagues se suma después de tu prueba gratis. Puedes cancelar cuando quieras desde aquí.</p>
             {error && <p className="pk-error">{error}</p>}
           </div>

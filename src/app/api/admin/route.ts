@@ -1,4 +1,6 @@
-import { billingInfo, cancelSubscription, startCheckout, syncSubscription } from "@/lib/billing";
+import { barberLimitError, billingInfo, cancelSubscription, startCheckout, syncSubscription } from "@/lib/billing";
+import { cashReport, completeBooking, deleteProduct, earningsData, listProducts, looseSale, lostClients, markInvited, rewardPhones, saveProduct, saveStamps, setCommission } from "@/lib/caja";
+import { connectMp, depositStatus, disconnectMp, expireHolds, saveDepositConfig, ShopMpError } from "@/lib/deposit";
 import { clearSession } from "@/lib/auth";
 import { cleanSchedule, getBarbers, getBlocks, getBookings, getServices } from "@/lib/data";
 import { q, tx } from "@/lib/db";
@@ -11,7 +13,7 @@ import { isEmail } from "@/lib/owner";
 import { hashPassword } from "@/lib/passwords";
 import { superEmail } from "@/lib/platform";
 import { confirmBooking } from "@/lib/confirm";
-import { clientProfile, earnings, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
+import { clientProfile, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
 import { checkOwnerCode, maskEmail, sendOwnerCode } from "@/lib/owner";
 import { guarded } from "@/lib/ratelimit";
 import { addDays, todayInChile } from "@/lib/time";
@@ -36,7 +38,8 @@ export async function GET(request: Request) {
   const past = url.searchParams.get("past") === "1";
   // Back from Mercado Pago's checkout: read the subscription right away.
   if (url.searchParams.get("sync") === "1") await syncSubscription(shopId, 15_000).catch((error) => console.error("billing sync failed", error));
-  const [barbers, services, blocks, bookings, whatsapp, billing] = await Promise.all([
+  await expireHolds(null, shopId).catch(() => 0);
+  const [barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit] = await Promise.all([
     getBarbers(shopId),
     getServices(shopId),
     getBlocks(shopId, today, addDays(today, 400)),
@@ -45,9 +48,12 @@ export async function GET(request: Request) {
     // The central bot's settings only exist when it is switched on (off on the SaaS).
     waBotEnabled() ? waStatus(shopId).catch((error) => { console.error("wa status failed", error); return null; }) : Promise.resolve(null),
     billingInfo(shopId),
+    listProducts(shopId),
+    rewardPhones(shopId, ctx.shop.stampsEvery),
+    depositStatus(shopId),
   ]);
   const { ownerEmail, ...settings } = ctx.shop;
-  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp, billing });
+  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit });
 }
 
 export async function POST(request: Request) {
@@ -111,16 +117,21 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       if (phone === null) return "Revisa el WhatsApp del barbero: debe ser un celular chileno (ej: +56 9 1234 5678).";
       const photoId = await ownImage(shopId, body.photoId);
       const schedule = JSON.stringify(cleanSchedule(body.schedule));
+      const commission = body.commission === undefined || body.commission === "" ? null : int(body.commission);
+      if (commission !== null && !(commission >= 0 && commission <= 100)) return "La comisión va de 0 a 100 %.";
+      const limit = await barberLimitError(shopId, id, body.active !== false);
+      if (limit) return limit;
       try {
         if (id) {
           const rows = await q("update bm_barbers set name=$1, specialty=$2, bio=$3, photo_id=$4, active=$5, schedule=$6, email=nullif($7,''), phone=$10 where id=$8 and shop_id=$9 and not deleted returning id",
             [name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, id, shopId, phone]);
           if (!rows.length) return "Ese barbero no existe.";
+          if (commission !== null) await q("update bm_barbers set commission=$1 where id=$2 and shop_id=$3", [commission, id, shopId]);
           if (password) await q("update bm_barbers set password_hash=$1 where id=$2 and shop_id=$3", [hashPassword(password), id, shopId]);
           if (!email) await q("update bm_barbers set password_hash=null where id=$1 and shop_id=$2", [id, shopId]);
         } else {
-          await q("insert into bm_barbers (shop_id, name, specialty, bio, photo_id, active, schedule, email, password_hash, phone, sort) values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,$10,(select coalesce(max(sort),0)+1 from bm_barbers where shop_id=$1))",
-            [shopId, name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null, phone]);
+          await q("insert into bm_barbers (shop_id, name, specialty, bio, photo_id, active, schedule, email, password_hash, phone, commission, sort) values ($1,$2,$3,$4,$5,$6,$7,nullif($8,''),$9,$10,$11,(select coalesce(max(sort),0)+1 from bm_barbers where shop_id=$1))",
+            [shopId, name, text(body.specialty, 60), text(body.bio, 280), photoId, body.active !== false, schedule, email, email && password ? hashPassword(password) : null, phone, commission ?? 50]);
         }
       } catch (error) {
         if ((error as { code?: string }).code === "23505") return "Ese correo ya lo usa otro barbero.";
@@ -189,13 +200,49 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
     case "markReminded":
       return markReminded(shopId, idOf(body.id));
     case "clientProfile": {
-      const r = await clientProfile(shopId, body.phone, body.name);
+      const r = await clientProfile(shopId, body.phone, body.name, shop.stampsEvery);
       return typeof r === "string" ? { failStatus: 404, error: r } : r;
     }
     case "saveClientNote":
       return saveClientNote(shopId, body.phone, body.name, body.note);
     case "earnings":
-      return earnings(shopId);
+      return earningsData(shopId);
+    // ——— Caja y comisiones, productos ———
+    case "completeBooking": {
+      const r = await completeBooking(shop, idOf(body.id), body);
+      return typeof r === "string" ? r : r;
+    }
+    case "cashReport":
+      return cashReport(shopId, body.period, body.date);
+    case "setCommission":
+      return setCommission(shopId, idOf(body.barberId), body.pct);
+    case "saveProduct":
+      return saveProduct(shopId, body);
+    case "deleteProduct":
+      return deleteProduct(shopId, idOf(body.id));
+    case "looseSale":
+      return looseSale(shopId, body);
+    // ——— Clientes que no vuelven, sellos ———
+    case "lostClients":
+      return lostClients(shopId, body.days);
+    case "markInvited":
+      return markInvited(shopId, body.phone);
+    case "saveStamps":
+      return saveStamps(shopId, body.every);
+    // ——— Abono al reservar (the shop's own Mercado Pago) ———
+    case "connectMp":
+      try {
+        const account = await connectMp(shopId, body.token);
+        return { ok: true, ...account };
+      } catch (error) {
+        if (error instanceof ShopMpError) return { failStatus: error.status === 502 ? 502 : 400, error: error.message };
+        throw error;
+      }
+    case "disconnectMp":
+      await disconnectMp(shopId);
+      return null;
+    case "saveDeposit":
+      return saveDepositConfig(shopId, body.mode, body.value);
     // ——— Verify the owner's email (publishes the page) ———
     case "sendVerification": {
       if (shop.emailVerified) return { ok: true, verified: true };
@@ -237,7 +284,7 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       // An unfinished Mercado Pago checkout is closed so it can never be paid for a shop that no longer exists.
       if (sub?.mp_preapproval_id && sub.mp_status === "pending" && mpReady()) await cancelPreapproval(sub.mp_preapproval_id).catch(() => undefined);
       await tx(async (client) => {
-        for (const table of ["bm_barber_devices", "bm_client_notes", "bm_bookings", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
+        for (const table of ["bm_barber_devices", "bm_client_notes", "bm_sales", "bm_bookings", "bm_products", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
         await client.query("delete from bm_barbers where shop_id = $1", [shopId]);
         await client.query("delete from bm_services where shop_id = $1", [shopId]);
         await client.query("delete from bm_images where shop_id = $1", [shopId]);

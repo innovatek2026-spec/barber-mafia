@@ -1,5 +1,6 @@
 // Changes shared by the owner panel and the barber portal. Every one is scoped to one shop.
-import { q } from "./db";
+import { clearCompletion } from "./caja";
+import { q, tx } from "./db";
 import { int, text } from "./http";
 import { isDate, isTime } from "./time";
 
@@ -20,12 +21,18 @@ export async function addBlock(shopId: number, body: Record<string, unknown>, ba
 
 export async function setBookingStatus(shopId: number, id: number, status: unknown, barberId?: number) {
   if (!["confirmada", "realizada", "cancelada"].includes(String(status))) return "Estado no válido.";
-  const params: unknown[] = [status, id, shopId];
-  let where = "id = $2 and shop_id = $3";
-  if (barberId !== undefined) { params.push(barberId); where += " and barber_id = $4"; }
+  const params: unknown[] = [id, shopId];
+  let where = "id = $1 and shop_id = $2";
+  if (barberId !== undefined) { params.push(barberId); where += " and barber_id = $3"; }
   try {
-    const rows = await q(`update bm_bookings set status = $1 where ${where} returning id`, params);
-    return rows.length ? null : "No encontramos esa reserva.";
+    return await tx(async (client) => {
+      const { rows } = await client.query(`select status from bm_bookings where ${where} for update`, params);
+      if (!rows.length) return "No encontramos esa reserva.";
+      // Leaving "Realizada" undoes its payment, commission and products sold (stock back).
+      if (rows[0].status === "realizada" && status !== "realizada") await clearCompletion(client, shopId, id);
+      await client.query(`update bm_bookings set status = $${params.length + 1}${status === "confirmada" ? ", hold_until = null, deposit_status = case when deposit_status in ('pending', 'expired') then 'none' else deposit_status end" : ""} where ${where}`, [...params, status]);
+      return null;
+    });
   } catch (error) {
     if ((error as { code?: string }).code === "23P01") return "Esa hora ya está tomada por otra reserva.";
     throw error;

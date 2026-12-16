@@ -5,12 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, LogOut, Settings as Gear } from "lucide-react";
 import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
-import type { Barber, Block, Booking, Schedule } from "@/lib/types";
+import type { Barber, Block, Booking, Product, Schedule } from "@/lib/types";
+import { LostClientsView } from "./caja-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
 
-type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[] };
+type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[];
+  products?: Product[]; rewards?: string[]; stampsEvery?: number };
 
 /** Messages to the Android app around the portal (the frame's parent). Only app origins receive them. */
 const APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"];
@@ -88,7 +90,7 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Tab = "agenda" | "lista" | "ganancias" | "horario" | "perfil";
+type Tab = "agenda" | "lista" | "ganancias" | "clientes" | "horario" | "perfil";
 
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -133,7 +135,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   // The agenda also shows the last two weeks; the list and the counters only what is still to come.
   const active = data.bookings.filter((b) => b.status !== "cancelada" && b.date >= data.today);
   const opened = openId === null ? undefined : data.bookings.find((b) => b.id === openId);
-  const onStatus = (id: number, status: Booking["status"]) => safe({ action: "setBookingStatus", id, status }, status === "realizada" ? "Marcada como realizada" : status === "cancelada" ? "Cita cancelada" : "Cita reactivada");
+  const onStatus = (id: number, status: Booking["status"]) => status === "realizada" ? (setOpenId(null), setSheet({ kind: "complete", bookingId: id })) : safe({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : "Cita reactivada");
   const pending = active.filter((b) => b.status === "confirmada" && !b.barberConfirmed).length;
   return (
     <main className="pk">
@@ -149,6 +151,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Agenda</button>
         <button type="button" className={tab === "lista" ? "active" : ""} onClick={() => setTab("lista")}>Lista{pending ? ` (${pending})` : ""}</button>
         <button type="button" className={tab === "ganancias" ? "active" : ""} onClick={() => setTab("ganancias")}>Ganancias</button>
+        <button type="button" className={tab === "clientes" ? "active" : ""} onClick={() => setTab("clientes")}>Clientes</button>
         <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Horario</button>
         <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Perfil</button>
       </nav>
@@ -158,10 +161,11 @@ function Portal({ onLogout }: { onLogout: () => void }) {
           onSlot={data.suspended ? undefined : (barberId, date, time) => setSheet({ kind: "slot", barberId, date, time })} ghost={sheet?.kind === "slot" ? sheet : null} />
       </>)}
       {tab === "ganancias" && <EarningsView post={post} owner={false} stamp={data.bookings.length + data.bookings.filter((b) => b.status === "realizada").length} />}
+      {tab === "clientes" && <LostClientsView post={post} shopName={data.shopName} slug={data.shopSlug} showBarber={false} say={say} />}
       {tab === "lista" && (
         <section className="pk-section">
           <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
-          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} onStatus={onStatus} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />
+          <BookingList bookings={active} showBarber={false} address={data.address} rewards={data.rewards} empty="No tienes reservas por venir." onConfirm={confirmOne} onStatus={onStatus} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />
         </section>
       )}
       {tab === "horario" && (
@@ -178,11 +182,11 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         </section>
       )}
       {tab === "perfil" && <Profile data={data} act={act} say={say} />}
-      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} onConfirm={confirmOne} onStatus={onStatus}
+      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} rewards={data.rewards} onConfirm={confirmOne} onStatus={onStatus}
         onMove={data.suspended ? undefined : (b) => { setOpenId(null); setSheet({ kind: "move", bookingId: b.id }); }}
         onClient={(b) => { setOpenId(null); setSheet({ kind: "client", phone: b.phone, name: b.name }); }} />}
       <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services ?? []} bookings={data.bookings} today={data.today} address={data.address}
-        after={(msg) => { say(msg); void refresh(); }} say={say} />
+        after={(msg) => { say(msg); void refresh(); }} say={say} products={data.products} rewards={data.rewards} stampsOn={(data.stampsEvery ?? 0) > 0} />
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );

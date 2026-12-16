@@ -70,7 +70,7 @@ function lanes(list: Booking[]) {
 }
 
 type Status = "pendiente" | "confirmada" | "realizada" | "cancelada";
-const statusOf = (b: Booking): Status => (b.status === "cancelada" ? "cancelada" : b.status === "realizada" ? "realizada" : b.barberConfirmed ? "confirmada" : "pendiente");
+const statusOf = (b: Booking): Status => (b.status === "cancelada" ? "cancelada" : b.status === "realizada" ? "realizada" : b.status === "pendiente_pago" ? "pendiente" : b.barberConfirmed || b.rsvp === "voy" ? "confirmada" : "pendiente");
 const STATUS_TEXT: Record<Status, string> = { pendiente: "Pendiente", confirmada: "Confirmada", realizada: "Realizada", cancelada: "Cancelada" };
 
 export type AgendaColumn = { id: number; name: string; schedule: Schedule };
@@ -202,7 +202,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
                     <button key={b.id} type="button" className={`ag-ev st-${st} ${tall < 44 ? "short" : ""} ${b.source === "manual" ? "manual" : ""}`}
                       style={{ top: px(s) + 1, height: tall - 2, left: `calc(${(l.lane / l.of) * 100}% + 2px)`, width: `calc(${100 / l.of}% - 4px)`, ["--c" as string]: clientColor(b) }}
                       onClick={() => onOpen(b)} aria-label={`${b.name}, ${b.serviceName}, ${b.time} a ${b.endTime}, ${STATUS_TEXT[st]}`}>
-                      <span className="ag-ev-name">{st === "confirmada" && <b className="ag-ok">✓</b>}{st === "pendiente" && <b className="ag-pend" title="Pendiente" />}{week7 ? firstName(b.name) : multi ? shortName(b.name) : b.name}</span>
+                      <span className="ag-ev-name">{b.rsvp === "voy" && <b className="ag-voy" title="El cliente confirmó que va">👍</b>}{b.status === "pendiente_pago" && <b className="ag-voy" title="Esperando abono">💳</b>}{st === "confirmada" && b.rsvp !== "voy" && <b className="ag-ok">✓</b>}{st === "pendiente" && <b className="ag-pend" title="Pendiente" />}{week7 ? firstName(b.name) : multi ? shortName(b.name) : b.name}</span>
                       {!week7 && <span className="ag-ev-svc">{b.serviceName}</span>}
                       <span className="ag-ev-time">{week7 ? `${st === "confirmada" ? "✓ " : ""}${b.time}` : `${b.time}–${b.endTime}`}{!week7 && !multi && tall >= 44 && st !== "confirmada" ? ` · ${STATUS_TEXT[st]}` : ""}</span>
                     </button>
@@ -216,7 +216,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
         </div>
         {!week7 && !multi && !(byDay.get(day) ?? []).some((b) => b.status !== "cancelada") && <p className="ag-empty">Sin reservas este día.</p>}
       </div>
-      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>Cada cliente, un color</span>{onSlot && <span className="ag-tip">Toca un espacio libre para agendar o bloquear</span>}</div>
+      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>👍 El cliente dijo «Voy»</span><span>Cada cliente, un color</span>{onSlot && <span className="ag-tip">Toca un espacio libre para agendar o bloquear</span>}</div>
     </div>
   );
 }
@@ -245,8 +245,8 @@ export function BookingSheet({ booking, onClose, children }: { booking: Booking;
 }
 
 /** Convenience: the sheet with the booking list card inside. */
-export function BookingDetail({ booking, onClose, address, showBarber, onConfirm, onStatus, onDelete, onMove, onClient }: {
-  booking: Booking; onClose: () => void; address: string; showBarber: boolean;
+export function BookingDetail({ booking, onClose, address, showBarber, onConfirm, onStatus, onDelete, onMove, onClient, rewards }: {
+  booking: Booking; onClose: () => void; address: string; showBarber: boolean; rewards?: string[];
   onConfirm?: (id: number) => void; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void;
   /** "Cambiar hora" (only for active bookings). */
   onMove?: (b: Booking) => void;
@@ -255,7 +255,7 @@ export function BookingDetail({ booking, onClose, address, showBarber, onConfirm
 }) {
   return (
     <BookingSheet booking={booking} onClose={onClose}>
-      <BookingList bookings={[booking]} showBarber={showBarber} address={address} empty="" onConfirm={onConfirm} onStatus={onStatus} onDelete={onDelete} onClient={onClient} />
+      <BookingList bookings={[booking]} showBarber={showBarber} address={address} empty="" onConfirm={onConfirm} onStatus={onStatus} onDelete={onDelete} onClient={onClient} rewards={rewards} />
       {(onMove || onClient) && (
         <div className="ag-tools">
           {onMove && booking.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onMove(booking)}><CalendarClock size={15} aria-hidden="true" /> Cambiar hora</button>}

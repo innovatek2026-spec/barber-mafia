@@ -8,10 +8,12 @@ import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "./whatsapp";
 import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
 import { LegalLinks, LegalNotice } from "@/components/legal";
+import { StampCard, type StampInfo } from "./stamps";
+import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
-type Confirmation = { id: number; code: string; barber: string; service: string; price: number; duration: number; date: string; time: string };
+type Confirmation = { id: number; code: string; rsvpToken?: string; barber: string; service: string; price: number; duration: number; date: string; time: string; payUrl?: string; deposit?: number; stamps?: StampInfo };
 type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number; phone?: string; name?: string } };
 
 const STEP_NUMBER: Record<Step, number> = { barber: 1, service: 2, date: 3, review: 4, done: 4 };
@@ -225,6 +227,8 @@ export default function Booking({ settings, services, barbers, today, closedDays
         throw new Error(data.error || "No pudimos guardar tu reserva.");
       }
       try { localStorage.setItem("bm_client", JSON.stringify({ name: name.trim(), phone: phone.trim(), email: email.trim() })); } catch { /* private mode */ }
+      // Abono: the slot is held 15 minutes while the client pays in Mercado Pago (the shop's own account).
+      if ((data as Confirmation).payUrl) { setSending("ok"); window.location.href = (data as Confirmation).payUrl!; return; }
       setConfirmation(data as Confirmation);
       if ((data as Confirmation).code) void preloadCard((data as Confirmation).code);
       setSending("ok");
@@ -247,6 +251,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
   }
 
   const chosen = clock12(time || "10:00");
+  const depositNow = service ? depositFor(settings.deposit, service.price) : 0;
   const reference = confirmation ? String(confirmation.id).padStart(4, "0") : "";
   const waText = confirmation
     ? [
@@ -408,6 +413,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
               <div><dt>Día</dt><dd>{capital(longDate(currentDate))}</dd></div>
               <div><dt>Servicio</dt><dd>{service.name} · {duration(service.duration)}</dd></div>
               <div><dt>Precio</dt><dd>{formatPrice(service.price)}</dd></div>
+              {depositNow > 0 && <div className="mf-row-deposit"><dt>Abono ahora</dt><dd>{formatPrice(depositNow)} <small>con Mercado Pago</small></dd></div>}
               <div><dt>A nombre de</dt><dd>{name.trim() || "—"}</dd></div>
             </dl>
           </div>
@@ -418,10 +424,10 @@ export default function Booking({ settings, services, barbers, today, closedDays
           </div>
           {error && <p className="mf-error" role="alert">{error}</p>}
           <div className="mf-bottom">
-            <p className="mf-hint">Si necesitas moverla, escríbenos por WhatsApp.</p>
+            <p className="mf-hint">{depositNow > 0 ? `Para confirmar pagas un abono de ${formatPrice(depositNow)} con Mercado Pago (se descuenta del total). Tu hora queda apartada ${HOLD_MINUTES} minutos mientras pagas.` : "Si necesitas moverla, escríbenos por WhatsApp."}</p>
             <LegalNotice action="Al confirmar" className="mf-legal-notice" />
             <CtaButton disabled={sending !== "idle"} busy={sending === "sending"} done={sending === "ok"} onClick={() => void confirm()}>
-              {sending === "ok" ? <><Check size={22} strokeWidth={3} aria-hidden="true" /> ¡Confirmada!</> : sending === "sending" ? "Confirmando" : "Confirmar cita"}
+              {depositNow > 0 ? (sending === "idle" ? `Pagar abono ${formatPrice(depositNow)}` : "Abriendo Mercado Pago") : sending === "ok" ? <><Check size={22} strokeWidth={3} aria-hidden="true" /> ¡Confirmada!</> : sending === "sending" ? "Confirmando" : "Confirmar cita"}
             </CtaButton>
           </div>
         </section>
@@ -448,6 +454,8 @@ export default function Booking({ settings, services, barbers, today, closedDays
             </div>
           )}
           <p className="mf-ref">Reserva Nº {reference}</p>
+          <StampCard stamps={confirmation.stamps ?? null} />
+          {confirmation.rsvpToken && <Link className="mf-help mf-mycita" href={`/cita/${confirmation.rsvpToken}`}>Ver mi cita · confirmar o cancelar</Link>}
           <div className="mf-done-foot">
             <button type="button" className="mf-cta mf-cta-wa" onClick={() => void sendBooking()}>
               <span><WhatsAppIcon size={22} /> Enviar mi cita por WhatsApp</span>

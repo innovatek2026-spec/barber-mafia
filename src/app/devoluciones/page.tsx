@@ -17,7 +17,7 @@ export default function RefundsPage() {
   return (
     <LegalPage
       title="Devoluciones y derecho a retracto"
-      intro={<p>{P} cobra solo la <strong>suscripción</strong> que una barbería paga por usar la plataforma (Mensual, Semestral o Anual, con Mercado Pago). Los cortes y demás servicios se pagan directamente a cada barbería.</p>}
+      intro={<p>{P} cobra solo la <strong>suscripción</strong> que una barbería paga por usar la plataforma (planes Individual o Barbería, mensuales, semestrales o anuales, con Mercado Pago). Los cortes y demás servicios se pagan directamente a cada barbería.</p>}
     >
       <Section title="1. Suscripción de las barberías">
         <h3>Prueba gratis</h3>

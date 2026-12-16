@@ -29,11 +29,13 @@ export async function getSettings(shopId: number): Promise<Settings & { hasPassw
   if (!shop) throw new Error(`Barbería ${shopId} no encontrada`);
   return shop;
 }
-export const publicSettings = (s: Settings): PublicSettings => ({ slug: s.slug, shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, bookingDays: s.bookingDays });
+export const publicSettings = (s: Settings): PublicSettings => ({ slug: s.slug, shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, bookingDays: s.bookingDays,
+  deposit: s.depositMode !== "off" && s.mpConnected && s.depositValue > 0 ? { mode: s.depositMode, value: s.depositValue } : null });
 
 const barberFrom = (r: Row): Barber => ({
   id: Number(r.id), shopId: Number(r.shop_id), name: str(r.name), specialty: str(r.specialty), bio: str(r.bio), photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id),
   sort: Number(r.sort), active: Boolean(r.active), schedule: cleanSchedule(r.schedule), email: str(r.email), phone: str(r.phone), hasLogin: Boolean(r.email && r.password_hash),
+  commission: r.commission == null ? 50 : Number(r.commission),
 });
 export async function getBarbers(shopId: number, onlyActive = false): Promise<Barber[]> {
   return (await q<Row>(`select * from bm_barbers where shop_id = $1 and not deleted ${onlyActive ? "and active" : ""} order by sort, id`, [shopId])).map(barberFrom);
@@ -73,8 +75,12 @@ export const bookingFrom = (r: Row): Booking => ({
   name: str(r.client_name), phone: str(r.client_phone), email: str(r.client_email), status: str(r.status) as Booking["status"], createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : str(r.created_at), code: str(r.code),
   waConfirmed: Boolean(r.wa_confirmed_at), barberConfirmed: Boolean(r.barber_confirmed_at), confirmChannel: r.confirm_channel ? str(r.confirm_channel) : null,
   source: r.source === "manual" ? "manual" : "online", reminded: Boolean(r.reminded_at),
+  payMethod: r.pay_method ? (str(r.pay_method) as Booking["payMethod"]) : null, charged: r.charged == null ? null : Number(r.charged), tip: Number(r.tip) || 0, freeReward: Boolean(r.free_reward),
+  productsTotal: Number(r.products_total) || 0,
+  depositAmount: Number(r.deposit_amount) || 0, depositStatus: r.deposit_status ? str(r.deposit_status) : "none", holdUntil: r.hold_until instanceof Date ? r.hold_until.toISOString() : r.hold_until ? str(r.hold_until) : null,
+  rsvpToken: r.rsvp_token ? str(r.rsvp_token) : undefined, rsvp: r.rsvp === "voy" || r.rsvp === "cancelo" ? r.rsvp : null,
 });
-export const BOOKING_COLS = "id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at, barber_confirmed_at, confirm_channel, source, reminded_at";
+export const BOOKING_COLS = "id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at, barber_confirmed_at, confirm_channel, source, reminded_at, pay_method, charged, tip, free_reward, deposit_amount, deposit_status, hold_until, rsvp_token, rsvp, (select coalesce(sum(x.total), 0) from bm_sales x where x.booking_id = bm_bookings.id and x.shop_id = bm_bookings.shop_id)::int as products_total";
 export async function getBookings(shopId: number, from: string, to: string, barberId?: number): Promise<Booking[]> {
   const params: unknown[] = [from, to, shopId];
   let where = "day between $1 and $2 and shop_id = $3";

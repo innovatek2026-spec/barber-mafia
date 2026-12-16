@@ -61,7 +61,7 @@ function fullDay(date: string, today = todayInChile()) {
   return `el ${long}`;
 }
 
-export type ReminderInput = BookingTextInput & { cardUrl?: string };
+export type ReminderInput = BookingTextInput & { cardUrl?: string; rsvpUrl?: string };
 
 /** The day-before reminder the barber sends from his own WhatsApp ("Recordar a Juan"). */
 export function reminderText(b: ReminderInput, today?: string) {
@@ -71,8 +71,9 @@ export function reminderText(b: ReminderInput, today?: string) {
     `✂️ *${b.service}* con *${b.barber}*`,
   ];
   if (b.address) lines.push(`📍 ${b.address}`, `🗺️ Cómo llegar: ${mapsUrl(b.address)}`);
-  if (b.cardUrl) lines.push("", `Tu cita: ${b.cardUrl}`);
-  lines.push("", "Si no puedes venir, avísanos por aquí para darle la hora a otro cliente 🙏");
+  if (b.rsvpUrl) lines.push("", `👉 *Confirma tu asistencia* (toca «Voy» o «Cancelar»): ${b.rsvpUrl}`);
+  else if (b.cardUrl) lines.push("", `Tu cita: ${b.cardUrl}`);
+  lines.push("", b.rsvpUrl ? "Si no puedes venir, cancela en el enlace para darle la hora a otro cliente 🙏" : "Si no puedes venir, avísanos por aquí para darle la hora a otro cliente 🙏");
   return lines.join("\n");
 }
 
@@ -88,4 +89,15 @@ export function movedText(b: ReminderInput, today?: string) {
   if (b.cardUrl) lines.push("", `Tu cita: ${b.cardUrl}`);
   lines.push("", "¿Te acomoda? Respóndenos por aquí 🙏");
   return lines.join("\n");
+}
+
+/** "Invitar a volver" for a client who has not come back in a while (from the staff's own WhatsApp). */
+export function comeBackText(b: { name: string; shopName: string; barber?: string; link: string }) {
+  return [
+    `Hola *${firstName(cleanName(b.name)) || "👋"}* 👋 ¡Hace tiempo que no te vemos en ${b.shopName}! 💈`,
+    "",
+    b.barber ? `${firstName(b.barber)} tiene horas disponibles esta semana. ¿Te agendamos?` : "Tenemos horas disponibles esta semana. ¿Te agendamos?",
+    "",
+    `Reserva aquí en un minuto: ${b.link}`,
+  ].join("\n");
 }

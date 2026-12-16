@@ -276,3 +276,37 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .mf-legal{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin:18px 0 0;font-size:11px}
 .mf-legal a{color:var(--mf-soft);text-decoration:none}
 .mf-legal a:hover{text-decoration:underline}
+
+/* /cita/<token>: the client's own appointment page (Voy / Cancelar, abono, sellos) */
+.ct-head{padding:calc(16px + env(safe-area-inset-top)) 20px 6px;position:relative;z-index:2}
+.ct-head a{font-family:"Barlow Condensed","Archivo",sans-serif;font-weight:700;font-size:26px;text-decoration:none}
+.ct-body{position:relative;z-index:2;padding:6px 20px 40px}
+.ct-kicker{margin:10px 0 4px;font-size:12px;letter-spacing:.14em;font-weight:800;color:var(--mf-soft)}
+.ct-title{font-size:clamp(30px,9vw,40px);margin:0 0 16px}
+.ct-banner{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px 14px;margin:0 0 12px;font-size:14px;line-height:1.4}
+.ct-banner svg{flex-shrink:0;margin-top:1px}
+.ct-banner.warn{background:rgba(255,190,60,.12);border:1px solid rgba(255,190,60,.4)}
+.ct-banner.ok{background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.45)}
+.ct-card{background:rgba(255,255,255,.06);border:1px solid var(--mf-line);border-radius:20px;padding:18px}
+.ct-card.off{opacity:.55}
+.ct-when strong{display:block;font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-size:40px;line-height:1;color:var(--mf-accent)}
+.ct-when span{display:block;margin-top:4px;font-size:17px;font-weight:700;text-transform:capitalize}
+.ct-card dl{margin:14px 0 0;display:grid;gap:8px}
+.ct-card dl div{display:flex;justify-content:space-between;gap:12px;font-size:14px;border-top:1px solid var(--mf-line);padding-top:8px}
+.ct-card dt{color:var(--mf-soft)}
+.ct-card dd{margin:0;text-align:right;font-weight:600}
+.ct-card dd a{text-decoration:none;display:inline-flex;gap:4px;align-items:center}
+.ct-rsvp{display:flex;gap:6px;align-items:center;margin:12px 0 0;color:#7ee2a3;font-weight:700;font-size:14px}
+.ct-actions{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin:16px 0 4px}
+.ct-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;border-radius:16px;border:0;background:var(--mf-accent);color:#fff;font-weight:900;font-size:18px;font-style:italic;text-transform:uppercase}
+.ct-btn.ghost{background:transparent;border:1.5px solid rgba(255,255,255,.35);font-size:15px}
+.ct-btn.danger{background:#d93636}
+.ct-btn.done{background:#1f9d55}
+.ct-btn:disabled{opacity:.75}
+.ct-confirm{margin-top:14px;background:rgba(217,54,54,.1);border:1px solid rgba(217,54,54,.4);border-radius:16px;padding:12px 14px}
+.ct-confirm p{margin:0;font-size:14px}
+.ct-confirm .ct-actions{grid-template-columns:1fr 1fr;margin-top:10px}
+.ct-note{font-size:13px;color:var(--mf-soft);margin:10px 0}
+.ct-img img{width:100%;height:auto;border-radius:18px;margin-top:6px;display:block}
+.ct-foot{display:grid;gap:10px;margin-top:18px;justify-items:center}
+.mf-row-deposit dd{color:var(--mf-accent);font-weight:800}.mf-row-deposit small{color:var(--mf-soft);font-weight:500}.mf-mycita{margin:6px auto 0}

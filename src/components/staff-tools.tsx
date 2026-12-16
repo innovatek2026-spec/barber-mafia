@@ -15,6 +15,9 @@ import { movedText, reminderText } from "@/lib/wa-text";
 import { openWa, price, shortDate } from "./panel-kit";
 import { shiftDate } from "./agenda";
 import { WhatsAppIcon } from "./whatsapp";
+import { CompleteSheet } from "./caja-ui";
+import { StampCard, type StampInfo } from "./stamps";
+import type { Product } from "@/lib/types";
 
 export type ServiceLite = { id: number; name: string; price: number; duration: number };
 export type BarberLite = { id: number; name: string };
@@ -26,7 +29,8 @@ export type StaffSheet =
   | { kind: "book"; barberId: number; name?: string; phone?: string; serviceId?: number | null }
   | { kind: "move"; bookingId: number }
   | { kind: "moved"; booking: Booking }
-  | { kind: "client"; phone: string; name: string };
+  | { kind: "client"; phone: string; name: string }
+  | { kind: "complete"; bookingId: number };
 
 const firstName = (name: string) => name.replace(/^\(.*?\)\s*/, "").trim().split(/\s+/)[0] || name;
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return (h || 0) * 60 + (m || 0); };
@@ -243,10 +247,11 @@ function MovedSheet({ booking, address, onClose }: { booking: Booking; address: 
 }
 
 type Profile = {
+  stamps?: StampInfo;
   key: string; name: string; phone: string; note: string; noteUpdatedAt: string | null; visits: Booking[];
   stats: { done: number; spent: number; cancelled: number; lastVisit: string | null; next: Booking | null; lastServiceId: number | null };
 };
-const STATUS = { confirmada: "Agendada", realizada: "Realizada", cancelada: "Cancelada" } as const;
+const STATUS = { confirmada: "Agendada", realizada: "Realizada", cancelada: "Cancelada", pendiente_pago: "Esperando abono" } as const;
 
 function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }: {
   who: { phone: string; name: string }; post: Post; showBarber: boolean; today: string; onClose: () => void;
@@ -276,6 +281,7 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
           <div><strong>{price(profile.stats.spent)}</strong><small>Gastado</small></div>
           <div><strong>{profile.stats.lastVisit ? shortDate(profile.stats.lastVisit) : "—"}</strong><small>Última</small></div>
         </div>
+        <StampCard stamps={profile.stamps ?? null} title="Tarjeta de sellos" compact />
         {profile.stats.next && <p className="pk-hint st-next"><CalendarClock size={14} aria-hidden="true" /> Próxima: <b>{shortDate(profile.stats.next.date)} {profile.stats.next.time}</b> · {profile.stats.next.serviceName}</p>}
         <label className="st-note"><span><NotebookPen size={14} aria-hidden="true" /> Notas privadas <small>(solo las ve el equipo)</small></span>
           <textarea className="pk-textarea" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej: degradado bajo con el 1, alérgico a la loción, prefiere la tarde" />
@@ -305,9 +311,11 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
 }
 
 /** All the tool sheets, driven by one state in the app (barber app or owner panel). */
-export function StaffSheets({ sheet, setSheet, post, services, barbers, bookings, today, address, after, say }: {
+export function StaffSheets({ sheet, setSheet, post, services, barbers, bookings, today, address, after, say, products = [], rewards = [], stampsOn = false }: {
   sheet: StaffSheet | null; setSheet: (s: StaffSheet | null) => void; post: Post; services: ServiceLite[]; barbers?: BarberLite[];
   bookings: Booking[]; today: string; address: string; after: (msg: string) => void; say: (t: string) => void;
+  /** Caja: the shop's products, and the phones whose next cut is free (tarjeta de sellos). */
+  products?: Product[]; rewards?: string[]; stampsOn?: boolean;
 }) {
   if (!sheet) return null;
   const close = () => setSheet(null);
@@ -328,6 +336,11 @@ export function StaffSheets({ sheet, setSheet, post, services, barbers, bookings
     }
     case "moved":
       return <MovedSheet booking={sheet.booking} address={address} onClose={close} />;
+    case "complete": {
+      const booking = bookings.find((b) => b.id === sheet.bookingId);
+      if (!booking) return null;
+      return <CompleteSheet booking={booking} post={post} products={products} stampsOn={stampsOn} rewardDue={stampsOn && Boolean(booking.phone) && rewards.includes(booking.phone) && booking.status !== "realizada"} onClose={close} onDone={done} />;
+    }
     case "client":
       return <ClientSheet who={sheet} post={post} showBarber={Boolean(barbers)} today={today} onClose={close} say={say}
         onBookAgain={({ barberId, ...p }) => setSheet({ kind: "book", barberId: (barberId && barbers?.some((b) => b.id === barberId) ? barberId : barbers?.[0]?.id) ?? barberId ?? 0, ...p })} />;
@@ -335,8 +348,9 @@ export function StaffSheets({ sheet, setSheet, post, services, barbers, bookings
 }
 
 /** wa.me/<client> with the day-before reminder (date, service, barber, cómo llegar, card link). */
+export const rsvpUrl = (b: Booking) => (b.rsvpToken && typeof window !== "undefined" ? `${window.location.origin}/cita/${b.rsvpToken}` : "");
 export const reminderHref = (b: Booking, address: string) =>
-  waMeLink(b.phone, reminderText({ name: b.name, date: b.date, time: b.time, service: b.serviceName, barber: b.barberName, address, cardUrl: b.code ? cardUrl(b.code) : "" }));
+  waMeLink(b.phone, reminderText({ name: b.name, date: b.date, time: b.time, service: b.serviceName, barber: b.barberName, address, cardUrl: b.code ? cardUrl(b.code) : "", rsvpUrl: rsvpUrl(b) }));
 
 /** "Recordatorios para mañana": tomorrow's bookings with a WhatsApp, one tap each. */
 export function Reminders({ bookings, today, address, post, showBarber, onSent }: {
@@ -381,10 +395,12 @@ export function Reminders({ bookings, today, address, post, showBarber, onSent }
 }
 
 type Totals = { total: number; count: number };
+type Extra = { commission: number; tips: number; products: number };
 type Earnings = {
   today: string; day: Totals; week: Totals; month: Totals; prevMonth: Totals; unmarked: number;
+  extras: { day: Extra; week: Extra; month: Extra; prevMonth: Extra }; commissionPct: number | null;
   topServices: { name: string; count: number; total: number }[];
-  perBarber: { barberId: number; name: string; day: Totals; week: Totals; month: Totals }[];
+  perBarber: { barberId: number; name: string; day: Totals; week: Totals; month: Totals; commissionMonth: number; tipsMonth: number }[];
 };
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
@@ -404,18 +420,26 @@ export function EarningsView({ post, owner, stamp }: { post: Post; owner: boolea
     <section className="pk-section st-earn">
       <h3 className="pk-sub"><TrendingUp size={16} aria-hidden="true" /> {owner ? "Ganancias del local" : "Mis ganancias"}</h3>
       <div className="st-earn-cards">
-        <div className="hero"><small>Hoy</small><strong>{price(data.day.total)}</strong><span>{cuts(data.day.count)}</span></div>
+        <div className="hero"><small>Hoy</small><strong>{price(data.day.total)}</strong><span>{cuts(data.day.count)}{owner ? "" : ` · tu comisión ${price(data.extras.day.commission)}`}</span></div>
         <div><small>Esta semana</small><strong>{price(data.week.total)}</strong><span>{cuts(data.week.count)}</span></div>
         <div><small>{month[0].toUpperCase() + month.slice(1)}</small><strong>{price(data.month.total)}</strong><span>{cuts(data.month.count)}</span></div>
       </div>
-      <p className="pk-hint">Mes anterior: <b>{price(data.prevMonth.total)}</b> ({cuts(data.prevMonth.count)}). Se suma el precio de cada cita marcada como <b>Realizada</b>.</p>
+      {!owner && (
+        <div className="st-earn-cards cj-mine">
+          <div className="hero"><small>Mi comisión ({data.commissionPct ?? 50} %) · {month}</small><strong>{price(data.extras.month.commission)}</strong><span>Semana {price(data.extras.week.commission)} · + propinas {price(data.extras.month.tips)}</span></div>
+          <div><small>Propinas del mes</small><strong>{price(data.extras.month.tips)}</strong><span>Hoy {price(data.extras.day.tips)}</span></div>
+          <div><small>Productos vendidos</small><strong>{price(data.extras.month.products)}</strong><span>van al local</span></div>
+        </div>
+      )}
+      {owner && (data.extras.month.products > 0 || data.extras.month.tips > 0) && <p className="pk-hint">Este mes además: productos <b>{price(data.extras.month.products)}</b> · propinas <b>{price(data.extras.month.tips)}</b> · comisiones <b>{price(data.extras.month.commission)}</b> (detalle en «Caja»).</p>}
+      <p className="pk-hint">Mes anterior: <b>{price(data.prevMonth.total)}</b> ({cuts(data.prevMonth.count)}). Se suma lo cobrado en cada cita marcada como <b>Realizada</b> (o su precio si no se anotó el pago).</p>
       {data.unmarked > 0 && <div className="pk-banner st-banner">{data.unmarked === 1 ? "Hay 1 cita pasada" : `Hay ${data.unmarked} citas pasadas`} de este mes sin marcar como <b>Realizada</b>: márcalas en la Lista para que se sumen.</div>}
       {owner && data.perBarber.length > 0 && (<>
         <h4 className="st-h4">Por barbero</h4>
         <div className="st-table" role="table">
           <div role="row" className="th"><span>Barbero</span><span>Hoy</span><span>Semana</span><span>Mes</span></div>
           {data.perBarber.map((b) => (
-            <div role="row" key={b.barberId}><span>{b.name}<small>{cuts(b.month.count)}</small></span><span>{price(b.day.total)}</span><span>{price(b.week.total)}</span><span><b>{price(b.month.total)}</b></span></div>
+            <div role="row" key={b.barberId}><span>{b.name}<small>{cuts(b.month.count)} · comisión {price(b.commissionMonth)}</small></span><span>{price(b.day.total)}</span><span>{price(b.week.total)}</span><span><b>{price(b.month.total)}</b></span></div>
           ))}
           <div role="row" className="tf"><span>Total</span><span>{price(data.day.total)}</span><span>{price(data.week.total)}</span><span><b>{price(data.month.total)}</b></span></div>
         </div>

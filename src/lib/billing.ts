@@ -99,7 +99,7 @@ async function recordCharge(shopId: number, planId: PlanId, charge: mp.MpAuthori
   const outcome = mp.chargeOutcome(charge);
   if (outcome === "pending") return;
   const ref = `ap-${charge.id}`;
-  const plan = planById(planId) ?? PLANS[0];
+  const plan = planById(planId) ?? planById("mensual")!;
   const paidAt = dateOf(charge.debit_date) ?? dateOf(charge.last_modified) ?? dateOf(charge.date_created) ?? new Date();
   await tx(async (client: PoolClient) => {
     await client.query("select 1 from bm_subscriptions where shop_id = $1 for update", [shopId]);
@@ -154,11 +154,42 @@ export async function syncSubscription(shopId: number, minAgeMs = 0): Promise<{ 
   return { ok: true, synced: true };
 }
 
+/**
+ * The plan that limits the shop right now: the one paid and active, or the Mercado Pago subscription that is
+ * authorized. Trial and exempt shops have no limit.
+ */
+export async function currentPlan(shopId: number) {
+  const [row] = await q<Row>(`select b.plan, b.mp_plan, b.mp_status, s.plan_status, s.exempt from bm_subscriptions b join bm_shops s on s.id = b.shop_id where b.shop_id = $1`, [shopId]);
+  if (!row || row.exempt) return null;
+  if (row.mp_status === "authorized" && planById(row.mp_plan)) return planById(row.mp_plan);
+  if (row.plan_status === "active" && planById(row.plan)) return planById(row.plan);
+  return null;
+}
+
+/** Active barbers the shop has (for plans with a barber limit). */
+export async function activeBarbers(shopId: number, exceptId = 0) {
+  const [row] = await q<{ n: number }>("select count(*)::int n from bm_barbers where shop_id = $1 and active and not deleted and id <> $2", [shopId, exceptId]);
+  return Number(row?.n) || 0;
+}
+
+/** Refusal text when saving this barber as active would pass the plan's barber limit, else null. */
+export async function barberLimitError(shopId: number, barberId: number, willBeActive: boolean) {
+  if (!willBeActive) return null;
+  const plan = await currentPlan(shopId);
+  if (!plan?.maxBarbers) return null;
+  if ((await activeBarbers(shopId, barberId)) + 1 > plan.maxBarbers) return `Tu plan ${plan.label} es para ${plan.maxBarbers} barbero activo. Para agregar más, cámbiate a un plan Barbería (o deja inactivo a otro barbero).`;
+  return null;
+}
+
 /** Starts the Mercado Pago checkout for a plan. Returns the URL to send the owner to. */
 export async function startCheckout(shopId: number, shopName: string, planInput: unknown, payerInput: unknown, appUrl: string): Promise<{ ok: true; url: string } | Fail> {
-  if (!mp.mpReady()) return fail(PAYMENTS_OFF, 503);
   const plan = planById(planInput);
   if (!plan) return fail("Elige un plan.");
+  if (plan.maxBarbers) {
+    const active = await activeBarbers(shopId);
+    if (active > plan.maxBarbers) return fail(`El plan ${plan.label} es para ${plan.maxBarbers} barbero activo y tienes ${active}. Deja inactivos a los demás en «Barberos» o elige un plan Barbería.`, 409);
+  }
+  if (!mp.mpReady()) return fail(PAYMENTS_OFF, 503);
   const payerEmail = typeof payerInput === "string" ? payerInput.trim().toLowerCase().slice(0, 160) : "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payerEmail)) return fail("Escribe el correo de tu cuenta de Mercado Pago.");
   const sub = await subscriptionOf(shopId);
@@ -246,8 +277,11 @@ export async function billingInfo(shopId: number) {
   const sub = await subscriptionOf(shopId);
   const [shop] = await q<{ plan_status: string; exempt: boolean }>("select plan_status, exempt from bm_shops where id = $1", [shopId]);
   const [last] = await q<Row>("select amount, status, paid_at, source, plan from bm_payments where shop_id = $1 order by paid_at desc, id desc limit 1", [shopId]);
+  const limiting = await currentPlan(shopId);
   return {
     status: shop?.plan_status ?? "trial",
+    /** Active-barber limit of the current plan (Individual = 1), or null (Barbería, trial, exempt). */
+    barberLimit: limiting?.maxBarbers ? { max: limiting.maxBarbers, plan: limiting.label } : null,
     exempt: Boolean(shop?.exempt),
     manual: Boolean(sub?.manual_status),
     plan: sub?.plan ? String(sub.plan) : null,

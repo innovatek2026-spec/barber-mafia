@@ -1,0 +1,25 @@
+{
+  "appId": "cl.barbermafia.superadmin",
+  "appName": "Barber Mafia Admin",
+  "webDir": "www",
+  "server": {
+    "url": "https://barber-mafia-saas.vercel.app/super",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "barber-mafia-saas.vercel.app"
+    ],
+    "errorPath": "error.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "appendUserAgent": "BarberMafiaAdmin/1.0"
+  },
+  "plugins": {
+    "BarberMafiaAdmin": {
+      "serverBase": "https://barber-mafia-saas.vercel.app",
+      "path": "/super",
+      "version": "1.0",
+      "versionCode": 1
+    }
+  }
+}

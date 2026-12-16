@@ -288,6 +288,8 @@ async function main() {
     r = await sup.post("/api/super", { action: "markPaid", shopId: shopA?.id, plan: "mensual" });
     const afterPaid = await A.owner.get("/api/admin");
     check("transfer marked in /super → shop A active, paid ~1 month", r.status === 200 && afterPaid.data.billing.status === "active" && afterPaid.data.billing.paidUntil, afterPaid.data.billing);
+    const totals = await sup.get("/api/super");
+    check("/super totals: this month and all-time include the transfer", totals.status === 200 && totals.data.receivedMonth >= 29990 && totals.data.receivedAllTime >= totals.data.receivedMonth && totals.data.paymentsCount >= 1, { m: totals.data.receivedMonth, all: totals.data.receivedAllTime, n: totals.data.paymentsCount });
     r = await sup.post("/api/super", { action: "extendTrial", shopId: shopA?.id, days: 3 });
     check("super-admin extends a trial", r.status === 200, r.data);
   } else {

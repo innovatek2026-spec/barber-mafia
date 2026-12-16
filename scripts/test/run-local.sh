@@ -13,7 +13,7 @@ cleanup() {
 }
 trap cleanup EXIT
 node scripts/test/pglite-server.mjs "$PGPORT" > "$TMP/pg.log" 2>&1 &
-sleep 3
+for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/$PGPORT) 2>/dev/null && break; sleep 1; done
 node scripts/test/seed-legacy.mjs
 python3 scripts/whatsapp-test/mock_graph.py "$WAPORT" "$TMP/sent.jsonl" > /dev/null 2>&1 &
 # The app, with the Meta credentials present (like the Vercel preview) and the central bot switch given as $1.

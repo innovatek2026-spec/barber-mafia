@@ -22,6 +22,10 @@ export default function AdminApp({ signup = false }: { signup?: boolean }) {
   const [mode, setMode] = useState<"login" | "signup">(signup ? "signup" : "login");
   const load = useCallback(() => api<Auth>("/api/admin/auth").then(setAuth).catch(() => setAuth({ loggedIn: false, shop: null, superAdmin: false, mailReady: false })), []);
   useEffect(() => { void load(); }, [load]);
+  // Platform admin app / "Ingresar" on /super: after signing in, go back to /super.
+  useEffect(() => {
+    if (auth?.loggedIn && auth.superAdmin && new URLSearchParams(window.location.search).get("volver") === "super") window.location.replace("/super");
+  }, [auth]);
   if (!auth) return <main className="pk"><p className="pk-loading">Cargando…</p></main>;
   if (!auth.loggedIn) return mode === "signup" ? <Signup onDone={load} onLogin={() => setMode("login")} /> : <Login auth={auth} onDone={load} onSignup={() => setMode("signup")} />;
   return <Panel onLogout={load} welcome={signup} />;

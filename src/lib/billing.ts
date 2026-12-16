@@ -268,14 +268,19 @@ export type BillingInfo = Awaited<ReturnType<typeof billingInfo>>;
 export async function superOverview() {
   await ensureRows();
   const shops = await q<Row>(
-    `select s.id, s.slug, s.shop_name, s.owner_email, s.city, s.plan_status, s.exempt, s.created_at,
+    `select s.id, s.slug, s.shop_name, s.owner_email, s.city, s.whatsapp, s.plan_status, s.exempt, s.created_at,
        b.manual_status, b.trial_ends_at, b.paid_until, b.plan, b.mp_status, b.next_charge_at,
        (select count(*)::int from bm_barbers x where x.shop_id = s.id and not x.deleted) as barbers,
        (select count(*)::int from bm_bookings x where x.shop_id = s.id) as bookings,
        (select row_to_json(p) from (select amount, status, paid_at, source, plan from bm_payments p where p.shop_id = s.id order by paid_at desc, id desc limit 1) p) as last_payment
      from bm_shops s left join bm_subscriptions b on b.shop_id = s.id order by s.id`,
   );
-  const [received] = await q<{ total: number }>("select coalesce(sum(amount), 0)::int as total from bm_payments where status = 'approved' and paid_at > now() - interval '30 days'");
+  const [received] = await q<{ total: number; month: number; all_time: number; count: number }>(
+    `select coalesce(sum(amount) filter (where paid_at > now() - interval '30 days'), 0)::bigint as total,
+       coalesce(sum(amount) filter (where paid_at >= date_trunc('month', now() at time zone 'America/Santiago') at time zone 'America/Santiago'), 0)::bigint as month,
+       coalesce(sum(amount), 0)::bigint as all_time, count(*)::int as count
+     from bm_payments where status = 'approved'`,
+  );
   let mrr = 0;
   const now = new Date();
   const list = shops.map((s) => {
@@ -284,14 +289,17 @@ export async function superOverview() {
     const paying = s.plan_status === "active" && !s.exempt && plan && ((paidUntil && paidUntil > now) || s.mp_status === "authorized");
     if (paying && plan) mrr += monthlyValue(plan);
     return {
-      id: Number(s.id), slug: String(s.slug), name: String(s.shop_name), ownerEmail: String(s.owner_email), city: String(s.city ?? ""), status: String(s.plan_status), exempt: Boolean(s.exempt),
+      id: Number(s.id), slug: String(s.slug), name: String(s.shop_name), ownerEmail: String(s.owner_email), city: String(s.city ?? ""), whatsapp: String(s.whatsapp ?? ""), status: String(s.plan_status), exempt: Boolean(s.exempt),
       createdAt: iso(s.created_at), manual: Boolean(s.manual_status), trialEndsAt: iso(s.trial_ends_at), paidUntil: iso(s.paid_until), plan: s.plan ? String(s.plan) : null,
       mpStatus: s.mp_status ? String(s.mp_status) : null, nextChargeAt: iso(s.next_charge_at), barbers: Number(s.barbers), bookings: Number(s.bookings),
       lastPayment: s.last_payment as { amount: number; status: string; paid_at: string; source: string; plan: string | null } | null,
       mrr: paying && plan ? monthlyValue(plan) : 0,
     };
   });
-  return { shops: list, mrr, mrrText: formatCLP(mrr), received30d: Number(received?.total ?? 0) };
+  return {
+    shops: list, mrr, mrrText: formatCLP(mrr), received30d: Number(received?.total ?? 0),
+    receivedMonth: Number(received?.month ?? 0), receivedAllTime: Number(received?.all_time ?? 0), paymentsCount: Number(received?.count ?? 0),
+  };
 }
 
 async function shopExists(shopId: number) {

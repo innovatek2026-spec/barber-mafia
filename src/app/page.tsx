@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, BellRing, CalendarCheck, Check, LayoutDashboard, Link2, Smartphone, Wallet } from "lucide-react";
+import { ArrowRight, BellRing, CalendarCheck, CalendarDays, Check, Clock, Columns3, LayoutDashboard, Link2, Palette, Smartphone, Wallet } from "lucide-react";
 import "./saas.css";
 import { LegalLinks } from "@/components/legal";
 import { WhatsAppIcon } from "@/components/whatsapp";
@@ -22,11 +22,21 @@ async function demoFaces() {
 
 const FEATURES = [
   { icon: CalendarCheck, title: "Reservas 24/7 en 4 pasos", text: "Tus clientes eligen barbero, servicio, día y hora desde el celular. Sin choques de horario: el sistema no permite dos citas a la vez." },
+  { icon: CalendarDays, title: "Cada barbero con su propia agenda", text: "Vista por día y por semana con las horas al costado y cada cliente de un color. El dueño ve las agendas de todos sus barberos en columnas." },
   { icon: Smartphone, title: "App para cada barbero", text: "Cada barbero entra a su app Android: ve su agenda, confirma citas, cambia su foto, su horario, sus días libres y sus descansos." },
   { icon: WhatsAppIcon, title: "Confirma por WhatsApp con un toque", text: "Confirma por WhatsApp con un toque desde la app del barbero: se abre el chat del cliente con «Listo… ✅ Confirmado», cómo llegar y la tarjeta de su cita, listo para enviar desde su propio WhatsApp." },
   { icon: LayoutDashboard, title: "Panel del dueño", text: "Barberos, servicios con foto, precios, horarios, cierres y todas las reservas de tu local en un solo lugar." },
   { icon: Link2, title: "Tu propia página", text: "Una página con tu nombre (tu-barberia) lista para compartir en Instagram, WhatsApp y Google." },
-  { icon: BellRing, title: "Avisos de reservas nuevas", text: "El barbero recibe un aviso en su teléfono cada vez que alguien reserva con él." },
+  { icon: BellRing, title: "Avisos de reservas nuevas", text: "El barbero recibe un aviso con sonido en su teléfono cada vez que alguien reserva con él." },
+];
+
+const AGENDA_POINTS = [
+  { icon: CalendarDays, title: "Vista por día y por semana", text: "Cambia entre el día y la semana con un toque y salta a cualquier fecha." },
+  { icon: Clock, title: "Las horas al costado", text: "Cada cita ocupa su espacio según lo que dura: ves de un vistazo tus horas libres." },
+  { icon: Palette, title: "Cada cliente de un color", text: "Distingues a cada cliente al tiro, y sabes cuáles están pendientes y cuáles confirmadas." },
+  { icon: WhatsAppIcon, title: "Confirma por WhatsApp con un toque", text: "Tocas la cita y se abre el chat del cliente con la confirmación lista para enviar." },
+  { icon: BellRing, title: "Aviso con sonido", text: "Cada reserva nueva suena en el teléfono del barbero (app Android)." },
+  { icon: Columns3, title: "El dueño ve todo en columnas", text: "En tu panel, la agenda de todos tus barberos lado a lado, una columna por barbero." },
 ];
 
 export default async function Landing() {
@@ -46,11 +56,16 @@ export default async function Landing() {
         <div className="sx-hero-text">
           <p className="sx-kicker">AGENDA ONLINE PARA BARBERÍAS</p>
           <h1 className="sx-title"><span>TU BARBERÍA,</span><em>SIEMPRE AGENDADA</em></h1>
-          <p className="sx-lead">Reservas en línea, una app para cada barbero y confirmación por WhatsApp con un toque desde la app del barbero, con la tarjeta de la cita. Todo con el estilo de tu local.</p>
+          <p className="sx-lead">Reservas en línea, cada barbero con su propia agenda en su app y confirmación por WhatsApp con un toque desde la app del barbero, con la tarjeta de la cita. Todo con el estilo de tu local.</p>
           <div className="sx-actions">
             <Link href="/registro" className="sx-cta"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
             <Link href={`/${DEMO_SLUG}`} className="sx-ghost">Ver barbería de ejemplo</Link>
           </div>
+          <ul className="sx-bullets">
+            <li><Check size={16} aria-hidden="true" /> Cada barbero con su propia agenda</li>
+            <li><Check size={16} aria-hidden="true" /> Confirma por WhatsApp con un toque</li>
+            <li><Check size={16} aria-hidden="true" /> Aviso con sonido en cada reserva nueva</li>
+          </ul>
           <p className="sx-small">Sin tarjeta para probar · Cancelas cuando quieras</p>
         </div>
         <div className="sx-hero-faces" aria-hidden="true">
@@ -71,6 +86,32 @@ export default async function Landing() {
               <p>{text}</p>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section className="sx-section sx-agenda" id="agenda">
+        <div className="sx-agenda-text">
+          <p className="sx-kicker">NUEVO · AGENDA TIPO CALENDARIO</p>
+          <h2 className="sx-h2">CADA BARBERO CON SU PROPIA AGENDA</h2>
+          <p className="sx-sub">Cada barbero ve solo sus citas en su app, como un calendario de verdad. El dueño las ve todas.</p>
+          <ul className="sx-feats">
+            {AGENDA_POINTS.map(({ icon: Icon, title, text }) => (
+              <li key={title}>
+                <span className="sx-icon"><Icon size={20} /></span>
+                <div><strong>{title}</strong><span>{text}</span></div>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="sx-phones">
+          <figure className="sx-phone back">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/landing/agenda-semana.webp" alt="Agenda semanal de un barbero en la app" width={540} height={1018} loading="lazy" decoding="async" />
+          </figure>
+          <figure className="sx-phone front">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/landing/agenda-dia.webp" alt="Agenda del día de un barbero: horas al costado y cada cliente de un color" width={540} height={1108} loading="lazy" decoding="async" />
+          </figure>
         </div>
       </section>
 

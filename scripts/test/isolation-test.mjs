@@ -135,6 +135,14 @@ async function main() {
   check("health: platform schema ready", health.status === 200 && health.data?.ok && health.data.schema === "bm_saas", health.data);
   const landing = await anon.get("/");
   check("landing page with 'Prueba 3 días gratis'", landing.status === 200 && String(landing.data).includes("Prueba 3 días gratis"));
+  const html = String(landing.data).replace(/<!-- -->/g, "");
+  check("landing: 'Ver demo en vivo' → /barber-mafia", html.includes("Ver demo en vivo") && html.includes('href="/barber-mafia"'));
+  check("landing: product video (muted, playsinline, loop) with poster", /<video[^>]*demo-producto\.mp4/.test(html) && /playsInline|playsinline/.test(html) && html.includes("demo-producto.webp"));
+  check("landing: FAQ section and 'IVA incluido'", html.includes("PREGUNTAS FRECUENTES") && html.includes("Precios finales, IVA incluido"));
+  check("landing: savings shown (Anual 64%, 'Más conveniente')", html.includes("Más conveniente") && html.includes("(64%)") && html.includes("(50%)"));
+  check("landing: WhatsApp contact buttons (wa.me/56940715343 with text)", html.includes("https://wa.me/56940715343?text=Hola%2C%20quiero%20saber"));
+  const video = await fetch(`${BASE}/landing/demo-producto.mp4`, { method: "HEAD" });
+  check("landing video file served", video.status === 200);
   const demo = await anon.get("/barber-mafia");
   check("demo shop page (/barber-mafia) renders", demo.status === 200 && String(demo.data).includes("Agendar cita"), demo.status);
   const legacy = await anon.get("/reservar?tel=%2B56912345678&nombre=Ana");

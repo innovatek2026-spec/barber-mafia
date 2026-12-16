@@ -24,3 +24,11 @@ export function formatCLP(amount: number) {
 
 /** What a plan is worth per month, for the platform's MRR. */
 export const monthlyValue = (plan: Plan) => Math.round(plan.price / plan.months);
+
+/** What a longer plan saves against paying Mensual every month for the same months ($ and %). */
+export function planSavings(plan: Plan) {
+  const monthly = PLANS.find((p) => p.id === "mensual")!;
+  const full = monthly.price * plan.months;
+  const saved = full - plan.price;
+  return { full, saved, percent: full > 0 ? Math.round((saved / full) * 100) : 0 };
+}

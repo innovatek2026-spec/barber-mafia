@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { ArrowRight, BellRing, CalendarCheck, CalendarDays, Check, Clock, Columns3, LayoutDashboard, Link2, Palette, Smartphone, Wallet } from "lucide-react";
+import { ArrowRight, BellRing, CalendarCheck, CalendarDays, Check, ChevronDown, Clock, Columns3, LayoutDashboard, Link2, Palette, PlayCircle, Smartphone, Wallet } from "lucide-react";
 import "./saas.css";
 import { LegalLinks } from "@/components/legal";
 import { WhatsAppIcon } from "@/components/whatsapp";
 import { q } from "@/lib/db";
-import { PLATFORM } from "@/lib/platform";
-import { PLANS, TRIAL_DAYS, formatCLP } from "@/lib/plans";
+import { PLATFORM, platformWaLink } from "@/lib/platform";
+import { PLANS, TRIAL_DAYS, formatCLP, planSavings } from "@/lib/plans";
 import { DEMO_SHOP_ID, DEMO_SLUG } from "@/lib/schema";
 
 export const dynamic = "force-dynamic";
@@ -39,8 +39,21 @@ const AGENDA_POINTS = [
   { icon: Columns3, title: "El dueño ve todo en columnas", text: "En tu panel, la agenda de todos tus barberos lado a lado, una columna por barbero." },
 ];
 
+/** Answers based on how the app and the terms actually work (see /terminos-y-condiciones). */
+const FAQ: { q: string; a: string }[] = [
+  { q: "¿Necesito saber de computación?", a: "No. Si usas WhatsApp, puedes usarlo. Creas tu barbería con nombre, correo y contraseña, agregas a tus barberos y servicios desde el celular, y compartes tu enlace. Todo está en español y pensado para el teléfono." },
+  { q: "¿Mis clientes tienen que descargar algo?", a: "No. Reservan desde el enlace de tu barbería (por ejemplo, en tu Instagram o tu WhatsApp), en el navegador del celular, en 4 pasos y sin crear cuenta. Solo tus barberos usan la app Android, y también pueden entrar desde el navegador." },
+  { q: "¿Puedo cancelar cuando quiera?", a: "Sí. Cancelas desde tu panel (Plan y pago › Cancelar suscripción), sin multas. No se hacen más cobros y tu barbería sigue activa hasta el fin del período que ya pagaste." },
+  { q: "¿Cómo pago?", a: "Con tarjeta por Mercado Pago Suscripciones. Se cobra al inicio de cada período (mensual, semestral o anual) y se renueva automáticamente hasta que canceles. Nosotros nunca vemos ni guardamos los datos de tu tarjeta. Los precios son finales, con IVA incluido." },
+  { q: `¿Qué pasa al terminar la prueba de ${TRIAL_DAYS} días?`, a: `No se cobra nada automáticamente: la prueba no pide tarjeta. Si no eliges un plan, tu barbería queda suspendida (tu página deja de recibir reservas), pero tus datos se guardan y se reactiva apenas pagues un plan.` },
+  { q: "¿Cuántos barberos puedo tener?", a: "Los que quieras. Todos los planes incluyen barberos y reservas ilimitadas, y cada barbero tiene su propia agenda, su horario, sus días libres y su acceso a la app." },
+  { q: "¿Cómo llegan las confirmaciones a mis clientes?", a: "Desde el WhatsApp de cada barbero. En su app toca «Confirmar por WhatsApp» y se abre el chat del cliente con el mensaje listo: día y hora, servicio, cómo llegar y la tarjeta de su cita. También puede enviar el recordatorio del día anterior con un toque. La plataforma no envía mensajes por su cuenta." },
+  { q: "¿Mis datos están seguros?", a: "Sí. Cada barbería está separada de las demás y solo su dueño y sus barberos ven sus reservas. Las contraseñas se guardan cifradas, el acceso se bloquea tras varios intentos fallidos, la conexión es siempre segura (https) y los pagos los procesa Mercado Pago. Tus datos son tuyos: puedes pedir que los borremos cuando quieras." },
+];
+
 export default async function Landing() {
   const faces = await demoFaces();
+  const wa = platformWaLink();
   return (
     <main className="sx">
       <header className="sx-header">
@@ -59,8 +72,9 @@ export default async function Landing() {
           <p className="sx-lead">Reservas en línea, cada barbero con su propia agenda en su app y confirmación por WhatsApp con un toque desde la app del barbero, con la tarjeta de la cita. Todo con el estilo de tu local.</p>
           <div className="sx-actions">
             <Link href="/registro" className="sx-cta"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span><ArrowRight size={26} strokeWidth={2.2} aria-hidden="true" /></Link>
-            <Link href={`/${DEMO_SLUG}`} className="sx-ghost">Ver barbería de ejemplo</Link>
+            <Link href={`/${DEMO_SLUG}`} className="sx-ghost sx-demo"><PlayCircle size={20} aria-hidden="true" /> Ver demo en vivo</Link>
           </div>
+          <p className="sx-demo-note">La demo es una barbería de verdad: prueba reservar como lo haría tu cliente. <a href="#agenda">Y mira la agenda del barbero ↓</a></p>
           <ul className="sx-bullets">
             <li><Check size={16} aria-hidden="true" /> Cada barbero con su propia agenda</li>
             <li><Check size={16} aria-hidden="true" /> Confirma por WhatsApp con un toque</li>
@@ -74,6 +88,16 @@ export default async function Landing() {
             <img key={src} src={src} alt="" className={`sx-face f${i}`} />
           ))}
         </div>
+      </section>
+
+      <section className="sx-section sx-video" id="video">
+        <p className="sx-kicker">MÍRALO EN 15 SEGUNDOS</p>
+        <h2 className="sx-h2">DE LA RESERVA A LA AGENDA</h2>
+        <p className="sx-sub">Un cliente reserva desde el celular y la cita aparece al tiro en la agenda del barbero.</p>
+        <figure className="sx-video-frame">
+          <video src="/landing/demo-producto.mp4" poster="/landing/demo-producto.webp" playsInline muted autoPlay loop controls preload="metadata" width={390} height={844} aria-label="Video: un cliente reserva en la página de la barbería y la cita aparece en la agenda del barbero" />
+        </figure>
+        <Link href={`/${DEMO_SLUG}`} className="sx-ghost sx-demo"><PlayCircle size={20} aria-hidden="true" /> Probar la demo en vivo</Link>
       </section>
 
       <section className="sx-section">
@@ -127,13 +151,20 @@ export default async function Landing() {
       <section className="sx-section" id="planes">
         <h2 className="sx-h2">PLANES</h2>
         <p className="sx-sub">Todos los planes incluyen todo. {`Empiezas con ${TRIAL_DAYS} días gratis y pagas`} con tarjeta por Mercado Pago.</p>
+        <p className="sx-iva"><Check size={16} aria-hidden="true" /> Precios finales, IVA incluido</p>
         <div className="sx-plans">
-          {PLANS.map((plan) => (
-            <article key={plan.id} className={`sx-plan ${plan.id === "semestral" ? "best" : ""}`}>
-              {plan.id === "semestral" && <em className="sx-badge">Más elegido</em>}
+          {PLANS.map((plan) => {
+            const save = planSavings(plan);
+            return (
+            <article key={plan.id} className={`sx-plan ${plan.id === "anual" ? "best" : ""}`}>
+              {plan.id === "anual" && <em className="sx-badge">Más conveniente</em>}
               <h3>{plan.label}</h3>
+              {save.saved > 0 && <p className="sx-was">{formatCLP(save.full)}</p>}
               <p className="sx-price">{formatCLP(plan.price)}</p>
               <p className="sx-every">{plan.every}{plan.months > 1 ? ` · ${formatCLP(Math.round(plan.price / plan.months))} al mes` : ""}</p>
+              {save.saved > 0
+                ? <p className="sx-save">Ahorras {formatCLP(save.saved)} ({save.percent}%) vs. {plan.months} meses del plan Mensual</p>
+                : <p className="sx-save plain">Sin permanencia: cancelas cuando quieras</p>}
               <ul>
                 <li><Check size={16} /> Barberos y reservas ilimitadas</li>
                 <li><Check size={16} /> App Android para barberos</li>
@@ -141,9 +172,29 @@ export default async function Landing() {
               </ul>
               <Link href="/registro" className="sx-cta small"><span>{`Prueba ${TRIAL_DAYS} días gratis`}</span></Link>
             </article>
+            );
+          })}
+        </div>
+        <p className="sx-small center"><Wallet size={14} /> Precios finales en pesos chilenos, IVA incluido. La suscripción se renueva sola; la cancelas desde tu panel.</p>
+        <p className="sx-small center"><Link href={`/${DEMO_SLUG}`} className="sx-inline-demo">Ver demo en vivo antes de decidir →</Link></p>
+      </section>
+
+      <section className="sx-section sx-faq" id="preguntas">
+        <h2 className="sx-h2">PREGUNTAS FRECUENTES</h2>
+        <div className="sx-faq-list">
+          {FAQ.map((item) => (
+            <details key={item.q} className="sx-faq-item">
+              <summary><span>{item.q}</span><ChevronDown size={20} aria-hidden="true" /></summary>
+              <p>{item.a}</p>
+            </details>
           ))}
         </div>
-        <p className="sx-small center"><Wallet size={14} /> Precios en pesos chilenos. La suscripción se renueva sola; la cancelas desde tu panel.</p>
+        {wa && (
+          <div className="sx-faq-wa">
+            <p>¿Te quedó alguna duda? Escríbenos y te ayudamos a partir.</p>
+            <a href={wa} target="_blank" rel="noopener noreferrer" className="sx-wa-btn"><WhatsAppIcon size={20} /> Escríbenos por WhatsApp</a>
+          </div>
+        )}
       </section>
 
       <section className="sx-section sx-final">
@@ -157,6 +208,7 @@ export default async function Landing() {
         <span><Link href="/admin">Dueños</Link> · <Link href="/barbero">Barberos</Link> · <a href={`mailto:${PLATFORM.contactEmail}`}>Contacto</a></span>
         <LegalLinks className="sx-legal" />
       </footer>
+      {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="sx-wa-float" aria-label="Escríbenos por WhatsApp"><WhatsAppIcon size={30} /></a>}
     </main>
   );
 }

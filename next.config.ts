@@ -6,8 +6,8 @@ const APP_ORIGIN = "https://localhost";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // The booking card reads its fonts from disk.
-  outputFileTracingIncludes: { "/api/card/[code]": ["./assets/card-fonts/**"] },
+  // The booking card and the Wallet stamp banner read their fonts (and the banner the app icon) from disk.
+  outputFileTracingIncludes: { "/api/card/[code]": ["./assets/card-fonts/**"], "/api/wallet/hero/[key]": ["./assets/card-fonts/**", "./src/app/icon.png"] },
   async headers() {
     return [
       { source: "/((?!barbero).*)", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },

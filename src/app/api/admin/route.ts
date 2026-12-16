@@ -19,7 +19,7 @@ import { guarded } from "@/lib/ratelimit";
 import { addDays, todayInChile } from "@/lib/time";
 import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
-import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
+import { noticeInfo, refreshWalletClass, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
 import { clientList, clientsCsv } from "@/lib/clients";
 import { after, NextResponse } from "next/server";
 import { sendStampCode, StampCodeError } from "@/lib/stamp-code";
@@ -113,6 +113,10 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
         if ((error as { code?: string }).code === "23505") return "Ese correo ya es dueño de otra barbería.";
         throw error;
       }
+      // Google Wallet: a new name or new coordinates update the shop's loyalty class now (after the answer,
+      // best effort; a Wallet error never fails the save).
+      const coordsChanged = coords !== undefined && ((coords?.lat ?? null) !== shop.lat || (coords?.lng ?? null) !== shop.lng);
+      if (shopName !== shop.shopName || coordsChanged) { const site = origin(request); after(() => refreshWalletClass(shopId, site).then(() => undefined)); }
       return null;
     }
     case "saveWhatsapp": {

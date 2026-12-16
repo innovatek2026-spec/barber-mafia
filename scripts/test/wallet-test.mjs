@@ -2,8 +2,8 @@
 // class per shop, object per client, signed save link, PATCH on Realizada/redeem, one "card full" message,
 // coordinates → merchantLocations, a Wallet failure never breaks Realizada, and shop isolation.
 //   BASE=… MAIL_OUTBOX=… WALLET_MOCK=http://127.0.0.1:3997 WALLET_PUBKEY=<pem> WALLET_ISSUER=… node scripts/test/wallet-test.mjs
-import { readFileSync, existsSync } from "node:fs";
-import { createVerify } from "node:crypto";
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createVerify, createHmac } from "node:crypto";
 
 const BASE = (process.env.BASE || "http://127.0.0.1:3100").replace(/\/$/, "");
 const MOCK = (process.env.WALLET_MOCK || "http://127.0.0.1:3997").replace(/\/$/, "");
@@ -84,6 +84,16 @@ function decodeJwt(jwt) {
   return { header: JSON.parse(Buffer.from(h, "base64url")), claims: JSON.parse(Buffer.from(p, "base64url")), valid };
 }
 
+// The stamp card banner (heroImage): /api/wallet/hero/<shop>-<filled>-<every>-<rev>-<sig>.png
+const HERO_RE = /\/api\/wallet\/hero\/(\d+)-(\d+)-(\d+)-([0-9a-f]{6})-([0-9a-f]{20})\.png$/;
+const heroOf = (o) => { const uri = o?.heroImage?.sourceUri?.uri || ""; const m = HERO_RE.exec(uri); return m ? { uri, shop: Number(m[1]), filled: Number(m[2]), every: Number(m[3]), rev: m[4], sig: m[5], text: o.heroImage.contentDescription?.defaultValue?.value || "" } : null; };
+async function png(uri) {
+  const res = await fetch(uri);
+  const buf = Buffer.from(await res.arrayBuffer());
+  const isPng = buf.length > 24 && buf.subarray(1, 4).toString() === "PNG";
+  return { status: res.status, type: res.headers.get("content-type") || "", cache: res.headers.get("cache-control") || "", buf, w: isPng ? buf.readUInt32BE(16) : 0, h: isPng ? buf.readUInt32BE(20) : 0 };
+}
+
 async function main() {
   console.log(`Google Wallet · ${BASE} (run ${RUN})`);
   const A = await shop("A");
@@ -128,6 +138,10 @@ async function main() {
   let objA = st.objects.find((o) => o.id === objectId);
   check("object: class, stamps 0, 'te faltan 3', text '0 de 3', QR = rebook link", objA && objA.classId === classA.id && objA.loyaltyPoints.balance.int === 0 && objA.secondaryLoyaltyPoints.balance.string === "3 cortes" && objA.textModulesData[0].body === "0 de 3 para tu corte gratis" && objA.barcode.type === "QR_CODE" && objA.barcode.value === `${BASE}/${A.slug}/reservar` && objA.linksModuleData.uris[0].uri === `${BASE}/${A.slug}/reservar` && objA.state === "ACTIVE", objA);
   check("object holds no phone number", !JSON.stringify(objA).includes("71110001"));
+  let hero = heroOf(objA);
+  check("object heroImage: signed banner url on this site, 0 de 3, this shop", hero && hero.uri.startsWith(`${BASE}/api/wallet/hero/`) && hero.shop === A.shopId && hero.filled === 0 && hero.every === 3 && hero.text.includes("0 de 3") && hero.text.includes(`GW A ${RUN}`), objA?.heroImage);
+  check("heroImage url has no phone, name or object id", hero && !hero.uri.includes("7111") && !hero.uri.includes("Wallet") && !hero.uri.includes(objectId.split(".")[1]));
+  check("class has a default banner (0 de 3)", heroOf(classA)?.filled === 0 && heroOf(classA)?.every === 3, classA?.heroImage);
   const before = st.calls.length;
   r = await new Client().get(`/api/wallet/save?t=${tokA0}`);
   st = await state();
@@ -145,6 +159,8 @@ async function main() {
   await A.app.post("/api/barber", { action: "completeBooking", id: a2, method: "efectivo", stampCode: await stampCode(A, a2) });
   objA = await waitFor((s) => { const o = s.objects.find((x) => x.id === objectId); return o?.loyaltyPoints.balance.int === 3 && o.messages?.length ? o : null; });
   check("card full → stamps 3, 'Corte gratis ¡Listo!'", objA && objA.secondaryLoyaltyPoints.balance.string === "¡Listo!" && objA.textModulesData[0].body.includes("gratis"), objA?.secondaryLoyaltyPoints);
+  hero = heroOf(objA);
+  check("card full → banner 3 de 3 '¡Corte gratis listo!'", hero?.filled === 3 && hero.every === 3 && hero.text.startsWith("¡Corte gratis listo!"), objA?.heroImage);
   check("card full → one TEXT_AND_NOTIFY message", objA?.messages?.length === 1 && objA.messages[0].messageType === "TEXT_AND_NOTIFY" && objA.messages[0].body.includes(`GW A ${RUN}`), objA?.messages);
   await A.app.post("/api/barber", { action: "completeBooking", id: a2, method: "transferencia" }); // re-record: same card, no new notice
   await sleep(1200);
@@ -157,6 +173,35 @@ async function main() {
   await A.app.post("/api/barber", { action: "setBookingStatus", id: a3, status: "confirmada" });
   objA = await waitFor((s) => { const o = s.objects.find((x) => x.id === objectId); return o?.loyaltyPoints.balance.int === 3 ? o : null; });
   check("undoing the free cut (Reactivar) → back to 3", Boolean(objA));
+
+  console.log("— stamp card banner (heroImage)");
+  {
+    const now = heroOf((await state()).objects.find((x) => x.id === objectId));
+    const patches = (await state()).calls.filter((c) => c.id === objectId && c.method === "PATCH");
+    const seen = [...new Set(patches.map((c) => heroOf(c.body)?.filled).filter((n) => n !== undefined))];
+    check("every PATCH carried the banner, versioned by stamps (0,1,…,3)", patches.length > 0 && patches.every((c) => heroOf(c.body)) && seen.includes(1) && seen.includes(3) && seen.includes(0), seen);
+    const img = await png(now.uri);
+    check("banner: 200 PNG 1032x336", img.status === 200 && img.type === "image/png" && img.w === 1032 && img.h === 336, { status: img.status, type: img.type, w: img.w, h: img.h });
+    check("banner: public, immutable, cached a year", /public/.test(img.cache) && /immutable/.test(img.cache) && /max-age=31536000/.test(img.cache), img.cache);
+    const empty = (await png(now.uri.replace(/-(\d+)-(\d+)-([0-9a-f]{6})-/, "-0-$2-$3-")));
+    check("banner: changing the stamps in the url without the key → 404", empty.status === 404, empty.status);
+    check("banner: wrong signature → 404", (await png(now.uri.replace(/[0-9a-f]{20}\.png$/, "0".repeat(20) + ".png"))).status === 404);
+    check("banner: other shop id with this signature → 404", (await png(now.uri.replace(`/hero/${A.shopId}-`, `/hero/${B.shopId}-`))).status === 404);
+    check("banner: junk keys → 404", (await png(`${BASE}/api/wallet/hero/hack.png`)).status === 404 && (await png(`${BASE}/api/wallet/hero/1-9-3-abcdef-${"a".repeat(20)}.png`)).status === 404);
+    // Sample images (only when asked): signed like the app does with the local SESSION_SECRET.
+    const dir = process.env.HERO_SHOTS;
+    if (dir && process.env.HERO_KEY) {
+      mkdirSync(dir, { recursive: true });
+      const shopId = Number(process.env.HERO_SHOP || A.shopId);
+      for (const [f, e] of [[0, 6], [3, 6], [6, 6], [4, 10], [7, 12]]) {
+        const body = `${shopId}-${f}-${e}-abcdef`;
+        const sig = createHmac("sha256", `hero|${process.env.HERO_KEY}`).update(body).digest("hex").slice(0, 20);
+        const shot = await png(`${BASE}/api/wallet/hero/${body}-${sig}.png`);
+        if (shot.status === 200) writeFileSync(`${dir}/hero-${f}de${e}.png`, shot.buf);
+        console.log(`    sample ${f} de ${e}: ${shot.status}`);
+      }
+    }
+  }
 
   console.log("— a Wallet failure never breaks Realizada");
   await fetch(`${MOCK}/__fail`, { method: "POST", body: JSON.stringify({ method: "PATCH", kind: "loyaltyObject", status: 500, times: 5 }) });
@@ -175,12 +220,26 @@ async function main() {
   check("bad coordinates refused", r.status === 400, r.data);
   r = await A.owner.post("/api/admin", { ...settingsBody, lat: "-37.4697", lng: "-72.3537" });
   check("coordinates saved", r.status === 200 && (await A.owner.get("/api/admin")).data.settings.lat === -37.4697, r.data);
-  await new Client().get(`/api/wallet/save?t=${tokA0}`);
+  // No save link opened: saving the settings alone re-sends the class.
+  const classA2 = await waitFor((x) => { const c = x.classes.find((k) => k.id === classA.id); return c?.merchantLocations?.length ? c : null; });
   st = await state();
-  const classA2 = st.classes.find((c) => c.id === classA.id);
-  check("class updated (PUT) with merchantLocations", classA2.merchantLocations?.length === 1 && classA2.merchantLocations[0].latitude === -37.4697 && classA2.merchantLocations[0].longitude === -72.3537 && st.calls.some((c) => c.method === "PUT" && c.kind === "loyaltyClass"), classA2.merchantLocations);
+  check("class updated (PUT) with merchantLocations right after saving the settings", classA2.merchantLocations?.length === 1 && classA2.merchantLocations[0].latitude === -37.4697 && classA2.merchantLocations[0].longitude === -72.3537 && st.calls.some((c) => c.method === "PUT" && c.kind === "loyaltyClass"), classA2.merchantLocations);
   r = await A.owner.post("/api/admin", settingsBody);
   check("an older panel without coordinates keeps them", (await A.owner.get("/api/admin")).data.settings.lng === -72.3537);
+  let puts = (await state()).calls.filter((c) => c.method === "PUT" && c.kind === "loyaltyClass").length;
+  await A.owner.post("/api/admin", { ...settingsBody, lat: "-37.4697", lng: "-72.3537", tagline: "otra frase" });
+  await sleep(1000);
+  check("saving without name/coordinate changes doesn't re-send the class", (await state()).calls.filter((c) => c.method === "PUT" && c.kind === "loyaltyClass").length === puts);
+  r = await A.owner.post("/api/admin", { ...settingsBody, shopName: `GW A2 ${RUN}` });
+  const renamed = await waitFor((x) => { const c = x.classes.find((k) => k.id === classA.id); return c?.issuerName === `GW A2 ${RUN}` ? c : null; });
+  check("rename → class re-sent with the new name, coordinates kept", r.status === 200 && renamed && renamed.programName.includes(`GW A2 ${RUN}`) && renamed.merchantLocations?.[0]?.latitude === -37.4697, renamed?.issuerName);
+  await fetch(`${MOCK}/__fail`, { method: "POST", body: JSON.stringify({ method: "PUT", kind: "loyaltyClass", status: 500, times: 3 }) });
+  r = await A.owner.post("/api/admin", { ...settingsBody, shopName: `GW A ${RUN}`, lat: "-37.47", lng: "-72.35" });
+  check("Wallet error on the class → the settings save still succeeds", r.status === 200 && (await A.owner.get("/api/admin")).data.settings.shopName === `GW A ${RUN}`, r.data);
+  await sleep(1000);
+  await fetch(`${MOCK}/__fail`, { method: "POST", body: JSON.stringify({ clear: true }) });
+  await A.owner.post("/api/admin", { ...settingsBody, shopName: `GW A ${RUN}`, lat: "-37.4697", lng: "-72.3537" });
+  await waitFor((x) => x.classes.find((k) => k.id === classA.id)?.merchantLocations?.[0]?.longitude === -72.3537);
 
   console.log("— staff: client card link");
   r = await A.app.post("/api/barber", { action: "clientProfile", phone });
@@ -213,6 +272,7 @@ async function main() {
   await waitFor((s) => s.objects.find((x) => x.id === objectB)?.loyaltyPoints.balance.int === 1);
   st = await state();
   check("shop B's Realizada moves only shop B's pass (1 de 5); shop A's stays at its count", st.objects.find((x) => x.id === objectB).loyaltyPoints.balance.int === 1 && st.objects.find((x) => x.id === objectB).textModulesData[0].body === "1 de 5 para tu corte gratis" && st.objects.find((x) => x.id === objectId).loyaltyPoints.balance.int !== 1);
+  check("shop B's pass gets its own banner (shop B, 1 de 5)", heroOf(st.objects.find((x) => x.id === objectB))?.shop === B.shopId && heroOf(st.objects.find((x) => x.id === objectB))?.filled === 1 && heroOf(st.objects.find((x) => x.id === objectB))?.every === 5);
   check("every call carried the Bearer token (mock refuses otherwise) and every id is under the issuer", st.calls.filter((c) => c.kind).every((c) => !c.id || c.id.startsWith(`${ISSUER}.`)));
 
   console.log(`\n${passed} ok, ${failures.length} failed`);

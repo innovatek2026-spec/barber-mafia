@@ -3,6 +3,7 @@ import { stampState } from "./caja";
 import { q, tx } from "./db";
 import { getShop } from "./shop";
 import type { Settings } from "./types";
+import { heroPath } from "./wallet-hero";
 
 // Google Wallet: the shop's "tarjeta de sellos" as a loyalty pass (one loyalty CLASS per shop, one loyalty
 // OBJECT per client of that shop). Created through the Wallet REST API with the platform's service account
@@ -80,6 +81,14 @@ function salt() { return env("GOOGLE_WALLET_ID_SALT") || env("SESSION_SECRET") |
 export const objectIdFor = (shopId: number, phone: string) =>
   `${issuerId()}.${prefix()}_s${shopId}_c${createHmac("sha256", salt()).update(`${shopId}|${phone}`).digest("hex").slice(0, 24)}`;
 
+/**
+ * Where Google fetches the pass images when there is no request to read the host from (updates after a
+ * Realizada): GOOGLE_WALLET_PUBLIC_URL (the stable preview alias on the preview), else this deployment on a
+ * Vercel preview, else SITE_URL.
+ */
+export const publicSite = () =>
+  (env("GOOGLE_WALLET_PUBLIC_URL") || (env("VERCEL_ENV") === "preview" && env("VERCEL_URL") ? `https://${env("VERCEL_URL")}` : "") || env("SITE_URL") || "https://barber-mafia.vercel.app").replace(/\/$/, "");
+
 // ——— what the pass shows ———
 const DARK = "#121826"; // the booking pages' background (every shop uses the same theme for now)
 type Stamps = { every: number; count: number; due: boolean };
@@ -97,6 +106,18 @@ function pointsFields(s: Stamps) {
   };
 }
 
+/** The stamp card banner (heroImage): a signed, versioned image url of this exact state (see wallet-hero.tsx). */
+function heroField(shop: Settings, s: Stamps, site: string) {
+  const filled = Math.min(s.count, s.every);
+  const text = filled >= s.every ? `¡Corte gratis listo! ${s.every} de ${s.every} sellos` : `${filled} de ${s.every} sellos · tu próximo corte gratis`;
+  return { heroImage: {
+    sourceUri: { uri: `${site.replace(/\/$/, "")}${heroPath({ id: shop.id, shopName: shop.shopName }, { filled, every: s.every })}` },
+    contentDescription: { defaultValue: { language: "es-419", value: `${text} · ${shop.shopName}`.slice(0, 120) } },
+  } };
+}
+/** Everything that changes with each stamp: points, texts and the banner. */
+const progressFields = (shop: Settings, s: Stamps, site: string) => ({ ...pointsFields(s), ...heroField(shop, s, site) });
+
 function classBody(shop: Settings, site: string) {
   const name = shop.shopName.slice(0, 60);
   const locations = shop.lat != null && shop.lng != null ? [{ latitude: shop.lat, longitude: shop.lng }] : [];
@@ -106,6 +127,8 @@ function classBody(shop: Settings, site: string) {
     programName: `Tarjeta de sellos · ${name}`.slice(0, 60),
     programLogo: { sourceUri: { uri: `${site}/icon.png` }, contentDescription: { defaultValue: { language: "es-419", value: `Logo de ${name}` } } },
     hexBackgroundColor: DARK,
+    // Default banner (0 de N) for any object without its own; every object sets its own on insert/update.
+    ...(shop.stampsEvery > 0 ? heroField(shop, { every: shop.stampsEvery, count: 0, due: false }, site) : {}),
     reviewStatus: "UNDER_REVIEW",
     countryCode: "CL",
     multipleDevicesAndHoldersAllowedStatus: "ONE_USER_ALL_DEVICES",
@@ -129,7 +152,7 @@ function objectBody(shop: Settings, objectId: string, firstName: string, stamps:
       { uri: reservar, description: "Reservar de nuevo", id: "reservar" },
       ...(wa ? [{ uri: `https://wa.me/${wa}`, description: `WhatsApp de ${shop.shopName}`.slice(0, 60), id: "whatsapp" }] : []),
     ] },
-    ...pointsFields(stamps),
+    ...progressFields(shop, stamps, site),
   };
 }
 
@@ -161,11 +184,29 @@ export async function ensureObject(shop: Settings, phone: string, firstName: str
     await call("POST", "/loyaltyObject", body);
   } catch (error) {
     if (!(error instanceof WalletError) || error.status !== 409) throw error;
-    await call("PATCH", `/loyaltyObject/${encodeURIComponent(objectId)}`, { classId: body.classId, accountName: body.accountName, barcode: body.barcode, linksModuleData: body.linksModuleData, ...pointsFields(stamps) });
+    await call("PATCH", `/loyaltyObject/${encodeURIComponent(objectId)}`, { classId: body.classId, accountName: body.accountName, barcode: body.barcode, linksModuleData: body.linksModuleData, ...progressFields(shop, stamps, site) });
   }
   await q(`insert into bm_wallet_passes (shop_id, client_phone, object_id, synced_points) values ($1,$2,$3,$4)
            on conflict (shop_id, client_phone) do update set synced_points = excluded.synced_points, updated_at = now()`, [shop.id, phone, objectId, stamps.count]);
   return { objectId, stamps };
+}
+
+/**
+ * After Admin › Barbería saves a new name or coordinates: re-sends the shop's class right away (only when it
+ * changed; ensureClass compares its signature) so passes show the new name / merchantLocations without waiting
+ * for the next save link. Best effort: never throws, never fails the save.
+ */
+export async function refreshWalletClass(shopId: number, site: string) {
+  try {
+    if (!walletReady()) return { updated: false, reason: "off" };
+    const shop = await getShop(shopId);
+    if (!shop || !walletOffered(shop)) return { updated: false, reason: "stamps off" };
+    await ensureClass(shop, site);
+    return { updated: true };
+  } catch (error) {
+    console.error("wallet class refresh failed:", error instanceof Error ? error.message : "error");
+    return { updated: false, reason: "error" };
+  }
 }
 
 /** The "Guardar en Google Wallet" link: a JWT signed with the service account, referring to existing ids only. */
@@ -210,7 +251,7 @@ export async function syncWalletForClient(shopId: number, phone: string) {
   const stamps = shop.stampsEvery > 0 ? await stampState(shopId, shop.stampsEvery, phone) : null;
   if (!stamps) return { synced: false, reason: "stamps off" };
   const objectId = String(pass.object_id);
-  await call("PATCH", `/loyaltyObject/${encodeURIComponent(objectId)}`, pointsFields(stamps));
+  await call("PATCH", `/loyaltyObject/${encodeURIComponent(objectId)}`, progressFields(shop, stamps, publicSite()));
   let notified = false;
   if (stamps.due) {
     const [{ n }] = await q<{ n: number }>("select count(*)::int n from bm_bookings where shop_id = $1 and client_phone = $2 and free_reward and status = 'realizada'", [shopId, phone]);

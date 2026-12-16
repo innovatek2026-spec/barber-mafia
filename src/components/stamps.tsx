@@ -17,3 +17,19 @@ export function StampCard({ stamps, title = "Tu tarjeta de sellos", compact = fa
     </div>
   );
 }
+
+/**
+ * Google's official "Agregar a Google Wallet" badge (es-419, unmodified SVG from Google's brand assets).
+ * `href` is our own /api/wallet/save?t=<token>, which prepares the pass and redirects to Google.
+ */
+export function WalletBadge({ href, onClick, note = "Tu tarjeta de sellos en el celular: se actualiza sola con cada corte." }: { href: string; onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void; note?: string }) {
+  return (
+    <div className="gw-wrap">
+      <a className="gw-badge" href={href} target="_blank" rel="noopener noreferrer" onClick={onClick} aria-label="Agregar a Google Wallet">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/wallet/es419-add-to-google-wallet.svg" width={239} height={55} alt="Agregar a Google Wallet" />
+      </a>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}

@@ -6,6 +6,7 @@ import { checkDeposit, expireHolds, startDepositCheckout } from "./deposit";
 import { sendBarberPush, pushDay } from "./push";
 import { getShop } from "./shop";
 import { nowInChile, toTime } from "./time";
+import { walletOffered } from "./wallet";
 
 export const isRsvpToken = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 
@@ -48,6 +49,8 @@ export async function citaByToken(token: string, checkPayment = false) {
     deposit: { amount: Number(row.deposit_amount) || 0, status: String(row.deposit_status ?? "none"), holdUntil: row.hold_until ? new Date(String(row.hold_until)).toISOString() : null },
     freeReward: Boolean(row.free_reward),
     stamps, over: isOver(row),
+    /** "Guardar en Google Wallet" (shop has stamps on, Wallet configured, the booking has a phone). */
+    wallet: Boolean(stamps) && walletOffered(shop),
   };
 }
 

@@ -8,12 +8,12 @@ import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "./whatsapp";
 import { cardPath, cardUrl, openLink, preloadCard, shareCard } from "@/lib/share-card";
 import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
 import { LegalLinks, LegalNotice } from "@/components/legal";
-import { StampCard, type StampInfo } from "./stamps";
+import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
-type Confirmation = { id: number; code: string; rsvpToken?: string; barber: string; service: string; price: number; duration: number; date: string; time: string; payUrl?: string; deposit?: number; stamps?: StampInfo };
+type Confirmation = { id: number; code: string; rsvpToken?: string; barber: string; service: string; price: number; duration: number; date: string; time: string; payUrl?: string; deposit?: number; stamps?: StampInfo; wallet?: boolean };
 type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number; phone?: string; name?: string } };
 
 const STEP_NUMBER: Record<Step, number> = { barber: 1, service: 2, date: 3, review: 4, done: 4 };
@@ -455,6 +455,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           )}
           <p className="mf-ref">Reserva Nº {reference}</p>
           <StampCard stamps={confirmation.stamps ?? null} />
+          {confirmation.wallet && confirmation.rsvpToken && <WalletBadge href={`/api/wallet/save?t=${confirmation.rsvpToken}`} />}
           {confirmation.rsvpToken && <Link className="mf-help mf-mycita" href={`/cita/${confirmation.rsvpToken}`}>Ver mi cita · confirmar o cancelar</Link>}
           <div className="mf-done-foot">
             <button type="button" className="mf-cta mf-cta-wa" onClick={() => void sendBooking()}>

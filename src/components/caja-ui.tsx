@@ -355,7 +355,7 @@ export function LostClientsView({ post, shopName, slug, showBarber, say }: { pos
 }
 
 // ——— Owner settings: sellos, abono, Instagram ———
-export function StampsSettings({ every, act }: { every: number; act: (b: Record<string, unknown>, done?: string) => Promise<unknown> }) {
+export function StampsSettings({ every, act, wallet = false }: { every: number; wallet?: boolean; act: (b: Record<string, unknown>, done?: string) => Promise<unknown> }) {
   const [on, setOn] = useState(every > 0);
   const [n, setN] = useState(every > 0 ? every : 10);
   const [busy, setBusy] = useState(false);
@@ -370,6 +370,7 @@ export function StampsSettings({ every, act }: { every: number; act: (b: Record<
         <div className="st-chips">{[5, 6, 8, 10, 12].map((x) => <button key={x} type="button" className={n === x ? "on" : ""} disabled={busy} onClick={() => { setN(x); void save(x, `Cada ${x} cortes, 1 gratis`); }}>{x}</button>)}</div>
         <StampCard stamps={{ every: n, count: Math.min(3, n - 1), due: false }} title="Así lo ve tu cliente" compact />
         <p className="pk-hint">Cuenta las visitas realizadas de cada cliente (por su WhatsApp) en toda la barbería, con cualquier barbero. Cuando completa la tarjeta, su cita muestra «Este corte es gratis»; al marcarla realizada como gratis, la tarjeta vuelve a cero. El corte gratis lo paga el local: el barbero recibe su comisión sobre el precio normal.</p>
+        {wallet && <p className="pk-hint">📲 Tus clientes también pueden guardarla en <b>Google Wallet</b> (botón en su confirmación, en el enlace de su cita y en la ficha del cliente). Se actualiza sola con cada corte y avisa cuando el corte gratis está listo. Agrega las coordenadas del local arriba para que aparezca al pasar cerca.</p>}
       </>)}
       {error && <p className="pk-error">{error}</p>}
     </div>

@@ -16,7 +16,7 @@ import { openWa, price, shortDate } from "./panel-kit";
 import { shiftDate } from "./agenda";
 import { WhatsAppIcon } from "./whatsapp";
 import { CompleteSheet } from "./caja-ui";
-import { StampCard, type StampInfo } from "./stamps";
+import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import type { Product } from "@/lib/types";
 
 export type ServiceLite = { id: number; name: string; price: number; duration: number };
@@ -247,7 +247,7 @@ function MovedSheet({ booking, address, onClose }: { booking: Booking; address: 
 }
 
 type Profile = {
-  stamps?: StampInfo;
+  stamps?: StampInfo; wallet?: boolean;
   key: string; name: string; phone: string; note: string; noteUpdatedAt: string | null; visits: Booking[];
   stats: { done: number; spent: number; cancelled: number; lastVisit: string | null; next: Booking | null; lastServiceId: number | null };
 };
@@ -267,6 +267,12 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
       .catch((e) => setError(e instanceof Error ? e.message : "No pudimos cargar la ficha."));
   }, [post, who.phone, who.name]);
   const name = profile?.name || who.name;
+  // Google Wallet: the client's short save link (prepared when the card opens, so the tap opens it right away).
+  const [walletUrl, setWalletUrl] = useState("");
+  useEffect(() => {
+    if (!profile?.wallet || !profile.phone) return;
+    post<{ url: string }>({ action: "walletLink", phone: profile.phone }).then((r) => setWalletUrl(r.url)).catch(() => setWalletUrl(""));
+  }, [post, profile?.wallet, profile?.phone]);
   return (
     <Sheet title={name.replace(/^\(.*?\)\s*/, "")} onClose={onClose} icon={<UserRound size={18} className="st-accent" aria-hidden="true" />}>
       {error ? <p className="pk-error">{error}</p> : !profile ? <p className="pk-muted st-pad">Cargando ficha…</p> : (<>
@@ -282,6 +288,12 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
           <div><strong>{profile.stats.lastVisit ? shortDate(profile.stats.lastVisit) : "—"}</strong><small>Última</small></div>
         </div>
         <StampCard stamps={profile.stamps ?? null} title="Tarjeta de sellos" compact />
+        {walletUrl && (
+          <div className="gw-staff">
+            <WalletBadge href={walletUrl} onClick={(e) => { e.preventDefault(); openWa(walletUrl); }} note="Ábrelo en el celular del cliente, o envíaselo:" />
+            <button type="button" className="pk-btn small ghost" onClick={() => openWa(waMeLink(profile.phone, `Hola ${name.replace(/^\(.*?\)\s*/, "").split(/\s+/)[0]}! Guarda tu tarjeta de sellos en Google Wallet y mira cuánto te falta para tu corte gratis: ${walletUrl}`))}><WhatsAppIcon size={14} /> Enviar tarjeta por WhatsApp</button>
+          </div>
+        )}
         {profile.stats.next && <p className="pk-hint st-next"><CalendarClock size={14} aria-hidden="true" /> Próxima: <b>{shortDate(profile.stats.next.date)} {profile.stats.next.time}</b> · {profile.stats.next.serviceName}</p>}
         <label className="st-note"><span><NotebookPen size={14} aria-hidden="true" /> Notas privadas <small>(solo las ve el equipo)</small></span>
           <textarea className="pk-textarea" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej: degradado bajo con el 1, alérgico a la loción, prefiere la tarde" />

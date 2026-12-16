@@ -10,6 +10,7 @@ touch "$MAIL_OUTBOX"
 export DATABASE_URL="postgres://postgres:postgres@127.0.0.1:${PGPORT}/postgres"
 export SUPER_PASSWORD=${SUPER_PASSWORD:-demo-password-123}
 cleanup() {
+  rm -f "$TMP/wallet-key.pem"
   kill $(jobs -p) 2>/dev/null || true
   ps -eo pid,args | grep -E "next-server|next start -p ${APPPORT}" | grep -v grep | awk '{print $1}' | xargs -r kill 2>/dev/null || true
 }
@@ -20,6 +21,13 @@ node scripts/test/seed-legacy.mjs
 python3 scripts/whatsapp-test/mock_graph.py "$WAPORT" "$TMP/sent.jsonl" > /dev/null 2>&1 &
 # Fake Mercado Pago for the shops' own accounts (deposits). The platform's billing stays off (no MP_ACCESS_TOKEN).
 node scripts/test/mock-mp.mjs "$MPPORT" > "$TMP/mp.log" 2>&1 &
+# Fake Google OAuth + Wallet API, with a throwaway service-account key made for this run only.
+WALLETPORT=${WALLETPORT:-3997}; WALLET_ISSUER=3388000000000000001
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$TMP/wallet-key.pem" 2>/dev/null
+openssl pkey -in "$TMP/wallet-key.pem" -pubout -out "$TMP/wallet-pub.pem"
+node scripts/test/mock-wallet.mjs "$WALLETPORT" "$TMP/wallet-pub.pem" "$WALLET_ISSUER" > "$TMP/wallet.log" 2>&1 &
+export GOOGLE_WALLET_ISSUER_ID="$WALLET_ISSUER" GOOGLE_WALLET_API_BASE="http://127.0.0.1:${WALLETPORT}/walletobjects/v1" GOOGLE_OAUTH_TOKEN_URL="http://127.0.0.1:${WALLETPORT}/token"
+export GOOGLE_WALLET_SERVICE_ACCOUNT="$(node -e 'console.log(JSON.stringify({type:"service_account",client_email:"wallet-test@local.iam.gserviceaccount.com",private_key:require("fs").readFileSync(process.argv[1],"utf8")}))' "$TMP/wallet-key.pem")"
 # The app, with the Meta credentials present (like the Vercel preview) and the central bot switch given as $1.
 start_app() {
   ps -eo pid,args | grep -E "next-server|next start -p ${APPPORT}" | grep -v grep | awk '{print $1}' | xargs -r kill 2>/dev/null || true
@@ -33,6 +41,8 @@ start_app ""
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" CRON_SECRET="$CRON_SECRET" SUPER_EMAIL=cristian.chavarria26@gmail.com WA_SENT="$TMP/sent.jsonl" node scripts/test/isolation-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Caja, productos, clientes que no vuelven, sellos, /cita, abono (mock Mercado Pago), planes Individual.
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" MP_MOCK="http://127.0.0.1:${MPPORT}" node scripts/test/mejoras2-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Google Wallet loyalty pass (fake Wallet API): class per shop, object per client, updates, isolation.
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" WALLET_PUBKEY="$TMP/wallet-pub.pem" WALLET_ISSUER="$WALLET_ISSUER" node scripts/test/wallet-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

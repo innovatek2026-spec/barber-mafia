@@ -19,6 +19,8 @@ import { guarded } from "@/lib/ratelimit";
 import { addDays, todayInChile } from "@/lib/time";
 import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
+import { staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
+import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +55,7 @@ export async function GET(request: Request) {
     depositStatus(shopId),
   ]);
   const { ownerEmail, ...settings } = ctx.shop;
-  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit });
+  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), walletReady: walletReady(), barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit });
 }
 
 export async function POST(request: Request) {
@@ -69,6 +71,17 @@ export async function POST(request: Request) {
 
 type Result = string | null | Record<string, unknown>;
 
+/** undefined = not sent; null = cleared; else a real point (Chile or anywhere: -90..90, -180..180). */
+function parseCoords(lat: unknown, lng: unknown): { lat: number; lng: number } | null | undefined | string {
+  if (lat === undefined && lng === undefined) return undefined;
+  const blank = (v: unknown) => v === null || v === "" || (typeof v === "string" && !v.trim());
+  if (blank(lat) && blank(lng)) return null;
+  const a = Number(typeof lat === "string" ? lat.replace(",", ".") : lat);
+  const b = Number(typeof lng === "string" ? lng.replace(",", ".") : lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180 || (a === 0 && b === 0)) return "Revisa las coordenadas (ej: -37.4697, -72.3537).";
+  return { lat: Math.round(a * 1e6) / 1e6, lng: Math.round(b * 1e6) / 1e6 };
+}
+
 async function run(shop: Settings, body: Record<string, unknown>, request: Request): Promise<Result> {
   const shopId = shop.id;
   switch (body.action) {
@@ -83,9 +96,14 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       if (ownerEmail !== shop.ownerEmail.toLowerCase() && ownerEmail === superEmail()) return "Ese correo no está disponible.";
       const slotStep = [10, 15, 20, 30, 45, 60].includes(int(body.slotStep)) ? int(body.slotStep) : 30;
       const bookingDays = Math.min(120, Math.max(7, int(body.bookingDays) || 30));
+      // Optional coordinates of the shop (Google Wallet "nearby"): both or none.
+      const coords = parseCoords(body.lat, body.lng);
+      if (typeof coords === "string") return coords;
       try {
         await q("update bm_shops set shop_name=$1, tagline=$2, city=$3, address=$4, whatsapp=$5, instagram=$6, owner_email=$7, slot_step=$8, booking_days=$9, updated_at=now() where id=$10",
           [shopName, text(body.tagline, 120), text(body.city, 60), text(body.address, 160), whatsapp, text(body.instagram, 60).replace(/^@/, ""), ownerEmail, slotStep, bookingDays, shopId]);
+        // Older panels don't send coordinates: keep the saved ones.
+        if (coords !== undefined) await q("update bm_shops set lat=$1, lng=$2 where id=$3", [coords?.lat ?? null, coords?.lng ?? null, shopId]);
       } catch (error) {
         if ((error as { code?: string }).code === "23505") return "Ese correo ya es dueño de otra barbería.";
         throw error;
@@ -183,7 +201,12 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       await q("delete from bm_blocks where id=$1 and shop_id=$2", [idOf(body.id), shopId]);
       return null;
     case "setBookingStatus":
-      return setBookingStatus(shopId, idOf(body.id), body.status);
+    {
+      const id = idOf(body.id);
+      const r = await setBookingStatus(shopId, id, body.status);
+      if (r === null) after(() => syncWalletForBooking(shopId, id).then(() => undefined));
+      return r;
+    }
     case "confirmBooking": {
       const result = await confirmBooking(shopId, idOf(body.id));
       return typeof result === "string" ? result : { ok: true, ...result };
@@ -201,7 +224,10 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       return markReminded(shopId, idOf(body.id));
     case "clientProfile": {
       const r = await clientProfile(shopId, body.phone, body.name, shop.stampsEvery);
-      return typeof r === "string" ? { failStatus: 404, error: r } : r;
+      return typeof r === "string" ? { failStatus: 404, error: r } : { ...r, wallet: Boolean(r.phone && r.stamps) && walletOffered(shop) };
+    }
+    case "walletLink": {
+      return staffWalletLink(shop, body.phone, origin(request));
     }
     case "saveClientNote":
       return saveClientNote(shopId, body.phone, body.name, body.note);
@@ -209,8 +235,11 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       return earningsData(shopId);
     // ——— Caja y comisiones, productos ———
     case "completeBooking": {
-      const r = await completeBooking(shop, idOf(body.id), body);
-      return typeof r === "string" ? r : r;
+      const id = idOf(body.id);
+      const r = await completeBooking(shop, id, body);
+      // Google Wallet: the client's pass gets the new stamps (never blocks or breaks the Realizada).
+      if (typeof r !== "string") after(() => syncWalletForBooking(shopId, id).then(() => undefined));
+      return r;
     }
     case "cashReport":
       return cashReport(shopId, body.period, body.date);

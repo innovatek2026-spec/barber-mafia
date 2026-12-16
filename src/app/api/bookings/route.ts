@@ -13,6 +13,7 @@ import { after } from "next/server";
 import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
 import { ShopMpError, startDepositCheckout } from "@/lib/deposit";
 import { stampState } from "@/lib/caja";
+import { walletOffered } from "@/lib/wallet";
 import { publicSettings } from "@/lib/data";
 
 const originOf = (request: Request) => {
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
     after(() => notifyBookingCreated(saved.id));
     // Native push to the barber's phone (only when Firebase is configured).
     after(() => sendBarberPush(shop.id, barber.id, bookingPush({ id: saved.id, clientName: name, service: saved.service, date, time })).then(() => undefined));
-    return ok({ ...saved, stamps });
+    return ok({ ...saved, stamps, wallet: Boolean(stamps) && walletOffered(shop) });
   } catch (error) {
     if (error instanceof Taken || (error as { code?: string }).code === "23P01") return fail("Esa hora se acaba de ocupar. Elige otra.", 409);
     if (error instanceof Error && error.message.startsWith("Ese servicio")) return fail(error.message, 404);

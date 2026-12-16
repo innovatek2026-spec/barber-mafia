@@ -4,14 +4,14 @@ import "../app/mafia.css";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarCheck2, Check, Clock3, MapPin, X } from "lucide-react";
-import { StampCard, type StampInfo } from "./stamps";
+import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { WhatsAppIcon, whatsappLink } from "./whatsapp";
 import { cardPath } from "@/lib/share-card";
 
 type Cita = {
   id: number; shop: { name: string; slug: string; whatsapp: string; address: string }; barber: string; service: string; price: number;
   date: string; time: string; endTime: string; firstName: string; status: string; rsvp: string | null; code: string;
-  deposit: { amount: number; status: string; holdUntil: string | null }; freeReward: boolean; stamps: StampInfo; over: boolean;
+  deposit: { amount: number; status: string; holdUntil: string | null }; freeReward: boolean; stamps: StampInfo; over: boolean; wallet?: boolean;
 };
 
 const DAY_WORDS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -110,6 +110,7 @@ export default function CitaView({ token, initial, failed }: { token: string; in
         {error && <p className="mf-error" role="alert">{error}</p>}
 
         <StampCard stamps={cita.stamps} />
+        {cita.wallet && !cancelled && <WalletBadge href={`/api/wallet/save?t=${token}`} />}
         {cita.freeReward && <p className="ct-note">🎁 Este corte fue gratis con tu tarjeta de sellos.</p>}
 
         {!cancelled && !waiting && cita.code && (

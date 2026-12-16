@@ -7,6 +7,8 @@ import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
+import { staffWalletLink, syncWalletForBooking, walletOffered } from "@/lib/wallet";
+import { after } from "next/server";
 import { completeBooking, earningsData, listProducts, lostClients, markInvited, rewardPhones } from "@/lib/caja";
 import { expireHolds } from "@/lib/deposit";
 import { clientProfile, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
@@ -70,6 +72,7 @@ export async function POST(request: Request) {
       break;
     case "setBookingStatus":
       error = await setBookingStatus(shop.id, idOf(body.id), body.status, barber.id);
+      if (!error) { const id = idOf(body.id); after(() => syncWalletForBooking(shop.id, id).then(() => undefined)); }
       break;
     case "confirmBooking": {
       const result = await confirmBooking(shop.id, idOf(body.id), barber.id);
@@ -95,7 +98,12 @@ export async function POST(request: Request) {
       break;
     case "clientProfile": {
       const result = await clientProfile(shop.id, body.phone, body.name, shop.stampsEvery);
-      return typeof result === "string" ? fail(result, 404) : ok(result);
+      return typeof result === "string" ? fail(result, 404) : ok({ ...result, wallet: Boolean(result.phone && result.stamps) && walletOffered(shop) });
+    }
+    case "walletLink": {
+      const url = new URL(request.url);
+      const result = await staffWalletLink(shop, body.phone, `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`);
+      return typeof result === "string" ? fail(result) : ok(result);
     }
     case "saveClientNote":
       error = await saveClientNote(shop.id, body.phone, body.name, body.note);
@@ -103,7 +111,9 @@ export async function POST(request: Request) {
     case "earnings":
       return ok(await earningsData(shop.id, barber.id));
     case "completeBooking": {
-      const result = await completeBooking(shop, idOf(body.id), body, barber.id);
+      const id = idOf(body.id);
+      const result = await completeBooking(shop, id, body, barber.id);
+      if (typeof result !== "string") after(() => syncWalletForBooking(shop.id, id).then(() => undefined));
       return typeof result === "string" ? fail(result) : ok(result);
     }
     case "lostClients":

@@ -15,7 +15,7 @@ import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
-type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
+type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
   products: Product[]; rewards: string[]; deposit: DepositInfo };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
 type Tab = "agenda" | "reservas" | "caja" | "ganancias" | "clientes" | "barberos" | "servicios" | "barberia" | "plan";
@@ -510,6 +510,8 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
   const [confirmSlug, setConfirmSlug] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [form, setForm] = useState({ shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, ownerEmail: s.ownerEmail, slotStep: s.slotStep, bookingDays: s.bookingDays });
+  // Optional coordinates "lat, lng" (Google Wallet shows the stamp card near the shop; Google decides when).
+  const [coords, setCoords] = useState(s.lat != null && s.lng != null ? `${s.lat}, ${s.lng}` : "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -523,6 +525,8 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
         {field("shopName", "Nombre de la barbería", { maxLength: 60 })}
         {field("tagline", "Frase de portada", { maxLength: 120 })}
         <div className="pk-two">{field("city", "Ciudad", { maxLength: 60 })}{field("address", "Dirección", { maxLength: 160, placeholder: "Calle 123" })}</div>
+        <label>Coordenadas del local <span className="pk-muted">(opcional)</span><input value={coords} maxLength={60} inputMode="decimal" onChange={(e) => setCoords(e.target.value)} placeholder="-37.4697, -72.3537" /></label>
+        <p className="pk-hint">En Google Maps mantén presionado tu local y copia los números que aparecen. Sirven para que la tarjeta de sellos de Google Wallet pueda aparecer cuando el cliente pasa cerca (Google decide si y cuándo la muestra).</p>
         <div className="pk-two">{field("whatsapp", "WhatsApp de la barbería", { maxLength: 30, inputMode: "tel", type: "tel", placeholder: "+56 9 1234 5678", required: true })}{field("instagram", "Instagram (sin @)", { maxLength: 60 })}</div>
         <p className="pk-hint">Los botones de WhatsApp de tu página abren este número (celular chileno, +56 9…).</p>
         {field("ownerEmail", "Correo del dueño (para el código de ingreso)", { maxLength: 160, type: "email" })}
@@ -531,12 +535,12 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
           <label>Reservas hasta (días)<input inputMode="numeric" value={String(form.bookingDays)} onChange={(e) => setForm({ ...form, bookingDays: Number(e.target.value.replace(/\D/g, "")) || 0 })} /></label>
         </div>
         {error && <p className="pk-error">{error}</p>}
-        <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { const whatsapp = toChileMobile(form.whatsapp); if (!whatsapp) { setError(form.whatsapp.trim() ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291)."); return; } setForm((f) => ({ ...f, whatsapp })); setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form, whatsapp }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
+        <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { const whatsapp = toChileMobile(form.whatsapp); if (!whatsapp) { setError(form.whatsapp.trim() ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291)."); return; } const parts = coords.trim() ? coords.split(/[,;\s]+/).filter(Boolean) : ["", ""]; if (parts.length !== 2) { setError("Revisa las coordenadas: dos números separados por coma (ej: -37.4697, -72.3537)."); return; } setForm((f) => ({ ...f, whatsapp })); setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form, whatsapp, lat: parts[0], lng: parts[1] }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
       </div>
       <h3 className="pk-sub">Pon tu link en Instagram</h3>
       <InstagramCard link={link} instagram={s.instagram} />
       <h3 className="pk-sub">Fidelización</h3>
-      <StampsSettings every={s.stampsEvery} act={act} />
+      <StampsSettings every={s.stampsEvery} act={act} wallet={Boolean(data.walletReady)} />
       <h3 className="pk-sub">Abono al reservar <span className="pk-muted">(opcional)</span></h3>
       <DepositSettings info={data.deposit} act={act} samplePrice={data.services.find((x) => x.active)?.price ?? 10000} />
       <h3 className="pk-sub">Cierres de la barbería (feriados, vacaciones)</h3>

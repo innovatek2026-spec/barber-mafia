@@ -25,6 +25,8 @@ export const settingsFrom = (row: Row): Settings & { hasPassword: boolean } => (
   depositMode: (["fixed", "percent"].includes(str(row.deposit_mode)) ? str(row.deposit_mode) : "off") as DepositMode,
   depositValue: Number(row.deposit_value) || 0,
   mpConnected: Boolean(row.mp_token_enc),
+  lat: row.lat == null ? null : Number(row.lat),
+  lng: row.lng == null ? null : Number(row.lng),
 });
 
 export async function getShop(id: number) {

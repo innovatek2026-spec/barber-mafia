@@ -3,7 +3,8 @@ export type Schedule = DayHours[]; // index 0 = Sunday
 export type PlanStatus = "trial" | "active" | "suspended";
 export type Settings = { id: number; slug: string; shopName: string; tagline: string; city: string; address: string; whatsapp: string; instagram: string; ownerEmail: string; slotStep: number; bookingDays: number; planStatus: PlanStatus; exempt: boolean; emailVerified: boolean;
   /** Tarjeta de sellos: every N realizadas, 1 free (0 = off). */ stampsEvery: number;
-  /** Abono al reservar: off | fixed ($) | percent (%), and whether the shop's own Mercado Pago is connected. */ depositMode: DepositMode; depositValue: number; mpConnected: boolean };
+  /** Abono al reservar: off | fixed ($) | percent (%), and whether the shop's own Mercado Pago is connected. */ depositMode: DepositMode; depositValue: number; mpConnected: boolean;
+  /** Optional coordinates of the shop (Google Wallet merchantLocations; null = not set). */ lat: number | null; lng: number | null };
 export type DepositMode = "off" | "fixed" | "percent";
 export type PayMethod = "efectivo" | "transferencia" | "tarjeta" | "otro";
 export type Barber = { id: number; shopId: number; name: string; specialty: string; bio: string; photo: string; photoId: number | null; sort: number; active: boolean; schedule: Schedule; email: string; phone: string; hasLogin: boolean; commission: number };

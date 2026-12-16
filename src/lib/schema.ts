@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -290,9 +290,26 @@ create table if not exists bm_sales (
   created_at timestamptz not null default now()
 );
 create index if not exists bm_sales_shop_day on bm_sales (shop_id, day);
+-- v5: Google Wallet (tarjeta de sellos). The shop's optional coordinates (merchantLocations on its loyalty class)
+-- and a signature of the class as last sent to Google (only re-sent when it changes).
+alter table bm_shops add column if not exists lat double precision;
+alter table bm_shops add column if not exists lng double precision;
+alter table bm_shops add column if not exists wallet_class_sig text;
+-- v5: one Wallet loyalty object per client per shop (object_id has no phone or name in it). notified_cycle =
+-- how many free cuts the client had when the "card full" message was last sent (one notice per full card).
+create table if not exists bm_wallet_passes (
+  shop_id int not null references bm_shops(id) on delete cascade,
+  client_phone text not null,
+  object_id text not null unique,
+  notified_cycle int not null default -1,
+  synced_points int,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (shop_id, client_phone)
+);
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");

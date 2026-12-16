@@ -12,7 +12,7 @@ export async function GET() {
     const [row] = await q<{ shops: number }>("select count(*)::int as shops from bm_shops");
     const firstMs = Date.now() - started;
     const again = Date.now();
-    const [meta] = await q<{ v: number }>("select coalesce(max(version), 0)::int as v from bm_meta");
+    const [meta] = await q<{ v: number }>(`select coalesce(max(version), 0)::int as v from ${SCHEMA}.bm_meta`);
     return Response.json({ ok: true, schema: SCHEMA, schemaVersion: Number(meta?.v) || 0, db: poolMode(), firstMs, queryMs: Date.now() - again, region: process.env.VERCEL_REGION ?? "", shops: Number(row?.shops) || 0, payments: mpReady(), whatsapp: waReady() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("health failed", error);

@@ -8,7 +8,7 @@ import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "@/components/whats
 import { Unavailable } from "@/components/unavailable";
 import { getBarbers } from "@/lib/data";
 import { publicShop } from "@/lib/guard";
-import { isSuspended } from "@/lib/shop";
+import { isSuspended, isUnpublished } from "@/lib/shop";
 import { loadPublic } from "@/lib/site";
 import { LegalLinks } from "@/components/legal";
 import { PLATFORM } from "@/lib/platform";
@@ -48,6 +48,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function ShopHome({ params }: Params) {
   const shop = await publicShop((await params).slug);
   if (!shop) notFound();
+  if (isUnpublished(shop)) return <Unavailable name={shop.shopName} unpublished />;
   if (isSuspended(shop)) return <Unavailable name={shop.shopName} />;
   const { settings, barbers, services } = await loadPublic(shop);
   const hours = await hoursLine(shop.id);

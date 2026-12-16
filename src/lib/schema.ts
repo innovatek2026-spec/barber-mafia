@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -198,9 +198,38 @@ create table if not exists bm_barber_devices (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- v3: the owner's email is verified with an emailed code before the shop's page is published.
+-- Adding the column with a default marks every shop that already exists as verified; new shops start null.
+alter table bm_shops add column if not exists email_verified_at timestamptz default now();
+alter table bm_shops alter column email_verified_at drop default;
+-- v3: bookings the barber/owner adds by hand (walk-ins), the reminder sent the day before, and moves.
+alter table bm_bookings add column if not exists source text not null default 'online';
+alter table bm_bookings add column if not exists reminded_at timestamptz;
+alter table bm_bookings add column if not exists moved_at timestamptz;
+create index if not exists bm_bookings_shop_phone on bm_bookings (shop_id, client_phone);
+-- v3: the evening "tienes N citas mañana" push goes out once per barber and day.
+alter table bm_barbers add column if not exists reminder_push_on date;
+-- v3: private notes about a client (per shop; key = phone "+569…", or "nombre:<name>" without phone).
+create table if not exists bm_client_notes (
+  shop_id int not null references bm_shops(id) on delete cascade,
+  client_key text not null,
+  note text not null default '',
+  updated_at timestamptz not null default now(),
+  primary key (shop_id, client_key)
+);
+-- v3: failed sign-in / code attempts (5 failures → 15 minutes locked, per account + IP).
+create table if not exists bm_auth_failures (
+  id bigserial primary key,
+  scope text not null,
+  ident text not null,
+  ip text not null default '',
+  at timestamptz not null default now()
+);
+create index if not exists bm_auth_failures_key on bm_auth_failures (scope, ident, at);
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");
@@ -297,6 +326,7 @@ export async function migrate(client: PoolClient) {
       await copyLegacyShop(client);
       await bumpSequences(client);
     }
+    await client.query("update bm_shops set email_verified_at = now() where exempt and email_verified_at is null");
     await client.query(`insert into bm_subscriptions (shop_id, manual_status, trial_ends_at) select id, true, null from bm_shops where exempt on conflict (shop_id) do nothing`);
     for (const table of RLS) await client.query(`alter table ${table} enable row level security`);
     await client.query("create table if not exists bm_meta (version int primary key, applied_at timestamptz not null default now())");

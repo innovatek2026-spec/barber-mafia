@@ -3,7 +3,7 @@ import { getBarber } from "@/lib/data";
 import { tx } from "@/lib/db";
 import { publicShop } from "@/lib/guard";
 import { bookingPush, sendBarberPush } from "@/lib/push";
-import { isSuspended } from "@/lib/shop";
+import { isSuspended, isUnpublished } from "@/lib/shop";
 import { fail, int, ok, text, toMobile } from "@/lib/http";
 import { isCode } from "@/lib/codes";
 import { q } from "@/lib/db";
@@ -22,6 +22,7 @@ export async function POST(request: Request) {
   if (!body) return fail("Solicitud no válida.");
   const shop = await publicShop(body.shop);
   if (!shop) return fail("Barbería no encontrada.", 404);
+  if (isUnpublished(shop)) return fail("Esta página de reservas todavía no está publicada.", 403);
   if (isSuspended(shop)) return fail("Esta barbería no está recibiendo reservas en línea.", 403);
   const name = text(body.name, 100);
   const phoneRaw = text(body.phone, 30);

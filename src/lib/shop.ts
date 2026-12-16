@@ -19,6 +19,7 @@ export const settingsFrom = (row: Row): Settings & { hasPassword: boolean } => (
   bookingDays: Number(row.booking_days) || 30,
   planStatus: (str(row.plan_status) || "trial") as PlanStatus,
   exempt: Boolean(row.exempt),
+  emailVerified: Boolean(row.email_verified_at) || Boolean(row.exempt),
   hasPassword: Boolean(row.owner_password),
 });
 
@@ -64,5 +65,8 @@ export async function freeSlug(name: string) {
   }
   return `${base}-${Date.now().toString(36)}`;
 }
+
+/** A new shop's page stays unpublished until its owner verifies the email (emailed 6-digit code). */
+export const isUnpublished = (shop: Pick<Settings, "emailVerified" | "exempt">) => !shop.exempt && !shop.emailVerified;
 
 export const isSuspended = (shop: Pick<Settings, "planStatus" | "exempt">) => !shop.exempt && shop.planStatus === "suspended";

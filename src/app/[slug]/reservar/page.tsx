@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import Booking from "@/components/booking";
 import { Unavailable } from "@/components/unavailable";
 import { publicShop } from "@/lib/guard";
-import { isSuspended } from "@/lib/shop";
+import { isSuspended, isUnpublished } from "@/lib/shop";
 import { loadPublic } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ReservePage({ params, searchParams }: Props) {
   const shop = await publicShop((await params).slug);
   if (!shop) notFound();
+  if (isUnpublished(shop)) return <Unavailable name={shop.shopName} unpublished />;
   if (isSuspended(shop)) return <Unavailable name={shop.shopName} />;
   const query = await searchParams;
   const data = await loadPublic(shop);

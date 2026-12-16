@@ -5,6 +5,7 @@ import { fail, ok, text, toChileMobile } from "@/lib/http";
 import { mailReady } from "@/lib/mail";
 import { checkOwnerCode, isEmail, maskEmail, sendOwnerCode } from "@/lib/owner";
 import { checkPassword, hashPassword } from "@/lib/passwords";
+import { guarded } from "@/lib/ratelimit";
 import { superEmail } from "@/lib/platform";
 import { freeSlug, getShop, getShopByOwnerEmail } from "@/lib/shop";
 
@@ -48,7 +49,12 @@ export async function POST(request: Request) {
     case "verify": {
       const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
       const code = text(body.code, 10).replace(/\D/g, "");
-      if (!shop || code.length !== 6 || !(await checkOwnerCode(email, code))) return fail("Código incorrecto o vencido.", 401);
+      if (!shop) return fail("Código incorrecto o vencido.", 401);
+      const check = await guarded("owner", email, async () => code.length === 6 && (await checkOwnerCode(email, code)));
+      if (check.locked) return fail(check.locked, 429);
+      if (!check.ok) return fail("Código incorrecto o vencido.", 401);
+      // The login code also proves the inbox.
+      await q("update bm_shops set email_verified_at = coalesce(email_verified_at, now()) where id = $1", [shop.id]);
       // The emailed code proves the inbox: the platform's super-admin email gets /super.
       await setSession({ role: "owner", id: shop.id, sa: email === superEmail() });
       return ok();
@@ -56,9 +62,15 @@ export async function POST(request: Request) {
     case "password": {
       const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
       await wait();
-      if (!shop) return fail("Correo o contraseña incorrectos.", 401);
-      const [row] = await q<{ owner_password: string | null }>("select owner_password from bm_shops where id = $1", [shop.id]);
-      if (!checkPassword(text(body.password, 200), row?.owner_password)) return fail("Correo o contraseña incorrectos.", 401);
+      if (!isEmail(email)) return fail("Correo o contraseña incorrectos.", 401);
+      // Locked out after 5 failures (unknown emails count too, so the lock says nothing about who exists).
+      const check = await guarded("owner", email, async () => {
+        if (!shop) return false;
+        const [row] = await q<{ owner_password: string | null }>("select owner_password from bm_shops where id = $1", [shop.id]);
+        return checkPassword(text(body.password, 200), row?.owner_password);
+      });
+      if (check.locked) return fail(check.locked, 429);
+      if (!check.ok || !shop) return fail("Correo o contraseña incorrectos.", 401);
       // Super-admin by password only for the platform's own (exempt) shop; any other shop needs the emailed code.
       await setSession({ role: "owner", id: shop.id, sa: email === superEmail() && shop.exempt });
       return ok();
@@ -78,8 +90,10 @@ export async function POST(request: Request) {
       try {
         const shopId = await tx(async (client) => {
           const { rows } = await client.query(
-            "insert into bm_shops (slug, shop_name, city, owner_email, owner_password, plan_status, tagline, whatsapp) values ($1,$2,$3,$4,$5,'trial',$6,$7) returning id",
-            [slug, shopName, text(body.city, 60), email, hashPassword(password), "Agenda tu hora en línea", whatsapp],
+            // The page is published once the owner verifies the email (code below). Without email sending
+            // configured nothing could be verified, so the shop starts verified.
+            "insert into bm_shops (slug, shop_name, city, owner_email, owner_password, plan_status, tagline, whatsapp, email_verified_at) values ($1,$2,$3,$4,$5,'trial',$6,$7,$8) returning id",
+            [slug, shopName, text(body.city, 60), email, hashPassword(password), "Agenda tu hora en línea", whatsapp, mailReady() ? null : new Date()],
           );
           const id = Number(rows[0].id);
           await startTrial(client, id);
@@ -89,11 +103,39 @@ export async function POST(request: Request) {
           return id;
         });
         await setSession({ role: "owner", id: shopId, sa: false });
-        return ok({ slug });
+        let verifySent = false;
+        if (mailReady()) {
+          try { await sendOwnerCode(email, shopName, "verify"); verifySent = true; } catch (error) { console.error("verify code failed", error); }
+        }
+        return ok({ slug, verify: mailReady(), verifySent, emailHint: maskEmail(email) });
       } catch (error) {
         if ((error as { code?: string }).code === "23505") return fail("Ese correo ya tiene una barbería. Ingresa con él.", 409);
         throw error;
       }
+    }
+    // ——— ¿Olvidaste tu contraseña? (code by email, 10 minutes) ———
+    case "forgot": {
+      if (!isEmail(email)) return fail("Revisa tu correo.");
+      if (!mailReady()) return fail("El envío de correos no está disponible. Escríbenos para recuperar tu acceso.", 503);
+      const shop = await getShopByOwnerEmail(email);
+      await wait();
+      // Same answer whether the email has a shop or not.
+      if (shop) {
+        try { await sendOwnerCode(email, shop.shopName, "reset"); } catch (error) { return fail(error instanceof Error ? error.message : "No pudimos enviar el código.", 429); }
+      }
+      return ok({ sent: true, emailHint: maskEmail(email) });
+    }
+    case "reset": {
+      const code = text(body.code, 10).replace(/\D/g, "");
+      const password = text(body.password, 200);
+      if (password.length < 8) return fail("La nueva contraseña debe tener al menos 8 caracteres.");
+      const shop = isEmail(email) ? await getShopByOwnerEmail(email) : null;
+      const check = await guarded("owner", email, async () => Boolean(shop) && code.length === 6 && (await checkOwnerCode(email, code, "reset")));
+      if (check.locked) return fail(check.locked, 429);
+      if (!check.ok || !shop) return fail("Código incorrecto o vencido.", 401);
+      await q("update bm_shops set owner_password = $1, email_verified_at = coalesce(email_verified_at, now()), updated_at = now() where id = $2", [hashPassword(password), shop.id]);
+      await setSession({ role: "owner", id: shop.id, sa: false });
+      return ok();
     }
     case "logout":
       await clearSession("owner");

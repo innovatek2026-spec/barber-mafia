@@ -3,7 +3,7 @@ import { getBarber } from "@/lib/data";
 import { q } from "@/lib/db";
 import { publicShop } from "@/lib/guard";
 import { fail, int, ok } from "@/lib/http";
-import { isSuspended } from "@/lib/shop";
+import { isSuspended, isUnpublished } from "@/lib/shop";
 import { isDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const shop = await publicShop(url.searchParams.get("shop"));
   if (!shop) return fail("Barbería no encontrada.", 404);
+  if (isUnpublished(shop)) return fail("Esta página de reservas todavía no está publicada.", 403);
   if (isSuspended(shop)) return fail("Esta barbería no está recibiendo reservas en línea.", 403);
   const date = url.searchParams.get("date");
   if (!isDate(date)) return fail("Fecha no válida.");

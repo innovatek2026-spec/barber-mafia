@@ -488,8 +488,13 @@ export async function resyncLegacyShop(client: PoolClient) {
     // Rows of shop 1 that came from the old app (ids under the floor) are replaced by its current copy.
     await client.query(`delete from bm_bookings where shop_id = 1 and id < ${ID_FLOOR}`);
     await client.query(`delete from bm_blocks where shop_id = 1 and id < ${ID_FLOOR}`);
-    await client.query(`update bm_barbers t set name = b.name, specialty = b.specialty, photo_id = b.photo_id, sort = b.sort, active = b.active, deleted = b.deleted, schedule = b.schedule,
-        email = case when b.deleted then null else b.email end, password_hash = b.password_hash
+    // A barber login or photo set on the platform (e.g. the demo barber's access, the cleaned photo) is kept
+    // when the old app has none of its own.
+    await client.query(`update bm_barbers t set name = b.name, specialty = b.specialty,
+        photo_id = case when t.photo_id >= ${ID_FLOOR} then t.photo_id else coalesce(b.photo_id, t.photo_id) end,
+        sort = b.sort, active = b.active, deleted = b.deleted, schedule = b.schedule,
+        email = case when b.deleted then null else coalesce(nullif(b.email, ''), t.email) end,
+        password_hash = case when nullif(b.email, '') is null then t.password_hash else coalesce(b.password_hash, t.password_hash) end
       from public.bm_barbers b where t.id = b.id and t.shop_id = 1`);
     await client.query(`update bm_services t set name = s.name, description = s.description, price = s.price, duration = s.duration, photo_id = s.photo_id, sort = s.sort, active = s.active, deleted = s.deleted
       from public.bm_services s where t.id = s.id and t.shop_id = 1`);

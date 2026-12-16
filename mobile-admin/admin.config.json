@@ -1,7 +1,7 @@
 {
   "appId": "cl.barbermafia.superadmin",
   "appName": "Barber Mafia Admin",
-  "serverBase": "https://barber-mafia-saas.vercel.app",
+  "serverBase": "https://barber-mafia.vercel.app",
   "path": "/super",
   "version": "1.0",
   "versionCode": 1

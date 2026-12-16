@@ -12,8 +12,8 @@ export async function GET() {
     const [row] = await q<{ shops: number }>("select count(*)::int as shops from bm_shops");
     const firstMs = Date.now() - started;
     const again = Date.now();
-    await q("select 1");
-    return Response.json({ ok: true, schema: SCHEMA, db: poolMode(), firstMs, queryMs: Date.now() - again, region: process.env.VERCEL_REGION ?? "", shops: Number(row?.shops) || 0, payments: mpReady(), whatsapp: waReady() }, { headers: { "Cache-Control": "no-store" } });
+    const [meta] = await q<{ v: number }>("select coalesce(max(version), 0)::int as v from bm_meta");
+    return Response.json({ ok: true, schema: SCHEMA, schemaVersion: Number(meta?.v) || 0, db: poolMode(), firstMs, queryMs: Date.now() - again, region: process.env.VERCEL_REGION ?? "", shops: Number(row?.shops) || 0, payments: mpReady(), whatsapp: waReady() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("health failed", error);
     return Response.json({ ok: false, error: error instanceof Error ? error.message.slice(0, 200) : "error" }, { status: 503, headers: { "Cache-Control": "no-store" } });

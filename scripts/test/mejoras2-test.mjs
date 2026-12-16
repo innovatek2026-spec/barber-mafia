@@ -257,6 +257,8 @@ async function main() {
   bk = await bookingOf(A, dep1.id);
   check("booking is 'pendiente_pago' and holds the slot", bk.status === "pendiente_pago" && bk.depositStatus === "pending" && !(await new Client().get(`/api/availability?shop=${A.slug}&barber=${A.barber.id}&service=${A.service.id}&date=${d2}`)).data.slots.find((s) => s.time === av3[0]).available, bk);
   check("public settings advertise the deposit", /mode\\?"\s*:\s*\\?"fixed/.test(String((await new Client().get(`/${A.slug}/reservar`)).data)));
+  r = await new Client().post("/api/cita", { token: dep1.rsvpToken, answer: "pagar" });
+  check("client page: 'Pagar abono' opens a new checkout while the hold lasts", r.status === 200 && /mock\.mercadopago\.test\/checkout/.test(r.data?.payUrl || ""), r.data);
   await fetch(`${MP}/_pay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ external_reference: `bm-dep-${dep1.id}`, amount: deposit, token: tokenB }) });
   r = await new Client().get(`/api/cita?t=${dep1.rsvpToken}&pago=1`);
   check("a payment collected by ANOTHER account does not confirm it", r.data.status === "pendiente_pago", r.data);
@@ -283,6 +285,8 @@ async function main() {
   const av4 = (await new Client().get(`/api/availability?shop=${A.slug}&barber=${A.barber.id}&service=${A.service.id}&date=${d2}`)).data;
   bk = await bookingOf(A, dep3.id);
   check("unpaid after 15 minutes: hold expires and the slot is free again", av4.slots.find((s) => s.time === av3[4])?.available && bk.status === "cancelada" && bk.depositStatus === "expired", bk);
+  r = await new Client().post("/api/cita", { token: dep3.rsvpToken, answer: "pagar" });
+  check("no new checkout once the hold expired", r.status === 400, r.data);
   await fetch(`${MP}/_pay`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ external_reference: `bm-dep-${dep3.id}`, amount: deposit, token: tokenA }) });
   r = await new Client().get(`/api/cita?t=${dep3.rsvpToken}&pago=1`);
   check("paid late but the slot is still free → confirmed again", r.data.status === "confirmada" && r.data.deposit.status === "paid", r.data);

@@ -2,7 +2,7 @@
 // It shows the appointment, the stamp card, the deposit state, and "Voy" / "Cancelar" until the appointment ends.
 import { stampState } from "./caja";
 import { q } from "./db";
-import { checkDeposit, expireHolds } from "./deposit";
+import { checkDeposit, expireHolds, startDepositCheckout } from "./deposit";
 import { sendBarberPush, pushDay } from "./push";
 import { getShop } from "./shop";
 import { nowInChile, toTime } from "./time";
@@ -70,4 +70,18 @@ export async function respond(token: unknown, answer: unknown) {
   const rows = await q("update bm_bookings set status = 'cancelada', rsvp = 'cancelo', rsvp_at = now() where id = $1 and shop_id = $2 and status = 'confirmada' returning id", [row.id, shopId]);
   if (rows.length) await sendBarberPush(shopId, Number(row.barber_id), { title: "Cita cancelada por el cliente", body: `${first} · ${row.service_name} · ${when} — la hora quedó libre`, data: { kind: "rsvp", bookingId: String(row.id) } }).catch(() => undefined);
   return { ok: true, rsvp: "cancelo" };
+}
+
+/** "Pagar el abono" again from the client's page (came back from Mercado Pago without paying): a new checkout. */
+export async function payAgain(token: unknown, appUrl: string) {
+  if (!isRsvpToken(token)) return "Enlace no válido.";
+  const row = await rowOf(token);
+  if (!row) return "Enlace no válido.";
+  await expireHolds(null, Number(row.shop_id));
+  const fresh = (await rowOf(token))!;
+  if (fresh.status !== "pendiente_pago" || !fresh.hold_until) return "Esta reserva ya no espera el abono.";
+  const shop = (await getShop(Number(fresh.shop_id)))!;
+  const [extra] = await q<{ client_email: string }>("select client_email from bm_bookings where id = $1 and shop_id = $2", [fresh.id, fresh.shop_id]);
+  const url = await startDepositCheckout(shop, { id: Number(fresh.id), rsvpToken: token, amount: Number(fresh.deposit_amount), holdUntil: new Date(String(fresh.hold_until)), service: String(fresh.service_name), date: String(fresh.day), time: toTime(Number(fresh.start_min)), name: String(fresh.client_name), email: String(extra?.client_email ?? "") }, appUrl);
+  return { ok: true, payUrl: url };
 }

@@ -64,6 +64,17 @@ export default function CitaView({ token, initial, failed }: { token: string; in
             <span>{failed ? "El pago no se completó. " : "Estamos esperando la confirmación de Mercado Pago. "}Tu hora queda guardada {minutesLeft > 0 ? `${minutesLeft} min más` : "unos minutos"}: paga el abono de <b>{money(cita.deposit.amount)}</b> para confirmarla.</span>
           </div>
         )}
+        {waiting && (
+          <button type="button" className="ct-btn ct-pay" disabled={busy} onClick={async () => {
+            setBusy(true); setError("");
+            try {
+              const r = await fetch("/api/cita", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, answer: "pagar" }) });
+              const data = await r.json().catch(() => ({}));
+              if (!r.ok || !data.payUrl) throw new Error(data.error || "No se pudo abrir Mercado Pago.");
+              window.location.href = data.payUrl;
+            } catch (e) { setError(e instanceof Error ? e.message : "No se pudo abrir Mercado Pago."); setBusy(false); }
+          }}>Pagar abono {money(cita.deposit.amount)}</button>
+        )}
         {cita.deposit.amount > 0 && cita.deposit.status === "paid" && <div className="ct-banner ok"><Check size={18} aria-hidden="true" /><span>Abono pagado: <b>{money(cita.deposit.amount)}</b>. El resto lo pagas en el local.</span></div>}
         {cita.deposit.status === "paid_late" && <div className="ct-banner warn"><Clock3 size={18} aria-hidden="true" /><span>Tu pago llegó después de que se liberó la hora y alguien más la tomó. Escríbele a la barbería para coordinar otra hora o la devolución.</span></div>}
         {expired && cita.deposit.status === "expired" && <div className="ct-banner warn"><X size={18} aria-hidden="true" /><span>Pasaron 15 minutos sin el abono y la hora se liberó. Puedes reservar de nuevo.</span></div>}

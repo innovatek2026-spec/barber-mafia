@@ -444,3 +444,6 @@ body:has(.pk){background:#0d1119}
 .pk-limit{color:#ffcf8a}
 .pk-limit-card{border-color:rgba(255,190,60,.45)}
 .pk-limit-card .pk-btn{opacity:.5}
+.pk label.cj-free{flex-direction:row;align-items:center;gap:10px;color:#fff;font-size:14px}
+.pk label.cj-free svg{color:#8fb0ff;flex-shrink:0}
+.pk label.cj-switch{display:inline-block;margin:0}

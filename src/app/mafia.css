@@ -290,7 +290,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .ct-card{background:rgba(255,255,255,.06);border:1px solid var(--mf-line);border-radius:20px;padding:18px}
 .ct-card.off{opacity:.55}
 .ct-when strong{display:block;font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-size:40px;line-height:1;color:var(--mf-accent)}
-.ct-when span{display:block;margin-top:4px;font-size:17px;font-weight:700;text-transform:capitalize}
+.ct-when span{display:block;margin-top:4px;font-size:17px;font-weight:700}.ct-when span::first-letter{text-transform:uppercase}
 .ct-card dl{margin:14px 0 0;display:grid;gap:8px}
 .ct-card dl div{display:flex;justify-content:space-between;gap:12px;font-size:14px;border-top:1px solid var(--mf-line);padding-top:8px}
 .ct-card dt{color:var(--mf-soft)}
@@ -310,3 +310,4 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .ct-img img{width:100%;height:auto;border-radius:18px;margin-top:6px;display:block}
 .ct-foot{display:grid;gap:10px;margin-top:18px;justify-items:center}
 .mf-row-deposit dd{color:var(--mf-accent);font-weight:800}.mf-row-deposit small{color:var(--mf-soft);font-weight:500}.mf-mycita{margin:6px auto 0}
+.ct-pay{width:100%;margin:0 0 14px}

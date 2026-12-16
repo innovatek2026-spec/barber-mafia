@@ -248,6 +248,8 @@ function MovedSheet({ booking, address, onClose }: { booking: Booking; address: 
 
 type Profile = {
   stamps?: StampInfo; wallet?: boolean;
+  /** "Avisar en su Wallet": the client has this shop's loyalty object; last notice; 24 h cap reached. */
+  walletPass?: boolean; lastNotice?: { at: string; by: string } | null; noticedToday?: boolean; nextNoticeAt?: string | null; bookUrl?: string;
   key: string; name: string; phone: string; note: string; noteUpdatedAt: string | null; visits: Booking[];
   stats: { done: number; spent: number; cancelled: number; lastVisit: string | null; next: Booking | null; lastServiceId: number | null };
 };
@@ -294,6 +296,7 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
             <button type="button" className="pk-btn small ghost" onClick={() => openWa(waMeLink(profile.phone, `Hola ${name.replace(/^\(.*?\)\s*/, "").split(/\s+/)[0]}! Guarda tu tarjeta de sellos en Google Wallet y mira cuánto te falta para tu corte gratis: ${walletUrl}`))}><WhatsAppIcon size={14} /> Enviar tarjeta por WhatsApp</button>
           </div>
         )}
+        {profile.walletPass && profile.phone && <WalletNotice profile={profile} post={post} say={say} onSent={(at, by) => setProfile({ ...profile, lastNotice: { at, by }, noticedToday: true })} />}
         {profile.stats.next && <p className="pk-hint st-next"><CalendarClock size={14} aria-hidden="true" /> Próxima: <b>{shortDate(profile.stats.next.date)} {profile.stats.next.time}</b> · {profile.stats.next.serviceName}</p>}
         <label className="st-note"><span><NotebookPen size={14} aria-hidden="true" /> Notas privadas <small>(solo las ve el equipo)</small></span>
           <textarea className="pk-textarea" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej: degradado bajo con el 1, alérgico a la loción, prefiere la tarde" />
@@ -319,6 +322,56 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
         </ul>
       </>)}
     </Sheet>
+  );
+}
+
+const noticeWhen = (iso: string) => new Date(iso).toLocaleString("es-CL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" });
+/**
+ * "Avisar en su Wallet": a short editable message added to the client's Google Wallet card, which shows a
+ * notice on their phone (1 per client per 24 h). "Enviar por WhatsApp" sends the same text from the staff's
+ * own WhatsApp (wa.me), with no limit.
+ */
+function WalletNotice({ profile, post, say, onSent }: { profile: Profile; post: Post; say: (t: string) => void; onSent: (at: string, by: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(`¡Te extrañamos! Pasa a cortarte 💈 Reserva aquí: ${profile.bookUrl ?? ""}`.trim());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const blocked = Boolean(profile.noticedToday);
+  const first = profile.name.replace(/^\(.*?\)\s*/, "").split(/\s+/)[0] || "cliente";
+  return (
+    <div className="st-notice">
+      {profile.lastNotice && <p className="st-notice-last"><BellRing size={13} aria-hidden="true" /> Último aviso: <b>{noticeWhen(profile.lastNotice.at)}</b>{profile.lastNotice.by ? ` · ${profile.lastNotice.by}` : ""}</p>}
+      {!open ? (
+        <div className="st-row">
+          <button type="button" className={`pk-btn small ${blocked ? "ghost" : ""}`} disabled={blocked} onClick={() => { setError(""); setOpen(true); }}>
+            <BellRing size={15} aria-hidden="true" /> {blocked ? "Ya avisaste hoy" : "Avisar en su Wallet"}
+          </button>
+          {blocked && <button type="button" className="pk-btn small ghost" onClick={() => { setError(""); setOpen(true); }}><WhatsAppIcon size={14} /> Por WhatsApp</button>}
+        </div>
+      ) : (
+        <div className="st-notice-box">
+          <label className="st-note"><span><BellRing size={14} aria-hidden="true" /> Aviso a {first} <small>({blocked ? "hoy ya recibió uno en su Wallet" : "le llega como notificación de Google Wallet"})</small></span>
+            <textarea className="pk-textarea" rows={3} maxLength={300} value={text} onChange={(e) => setText(e.target.value)} aria-label="Texto del aviso" />
+          </label>
+          <small className="st-count">{text.trim().length}/300</small>
+          {error && <p className="pk-error">{error}</p>}
+          {!blocked && (
+            <button type="button" className="pk-btn wide" disabled={busy || text.trim().length < 3} onClick={async () => {
+              setBusy(true); setError("");
+              try {
+                const r = await post<{ sentAt: string; by: string }>({ action: "walletNotice", phone: profile.phone, message: text });
+                onSent(r.sentAt, r.by); setOpen(false); say(`Aviso enviado al Google Wallet de ${first}`);
+              } catch (e) { setError(e instanceof Error ? e.message : "No se pudo enviar el aviso."); }
+              setBusy(false);
+            }}><BellRing size={16} aria-hidden="true" /> {busy ? "Enviando…" : "Enviar aviso al Wallet"}</button>
+          )}
+          <div className="st-row">
+            <button type="button" className="pk-btn small ghost st-wa-ghost" disabled={text.trim().length < 3} onClick={() => openWa(waMeLink(profile.phone, text.trim()))}><WhatsAppIcon size={14} /> Enviar por WhatsApp</button>
+            <button type="button" className="pk-btn small ghost" onClick={() => { setOpen(false); setError(""); }}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

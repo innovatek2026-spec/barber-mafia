@@ -19,7 +19,8 @@ import { guarded } from "@/lib/ratelimit";
 import { addDays, todayInChile } from "@/lib/time";
 import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
-import { staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
+import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
+import { clientList, clientsCsv } from "@/lib/clients";
 import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -224,8 +225,16 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       return markReminded(shopId, idOf(body.id));
     case "clientProfile": {
       const r = await clientProfile(shopId, body.phone, body.name, shop.stampsEvery);
-      return typeof r === "string" ? { failStatus: 404, error: r } : { ...r, wallet: Boolean(r.phone && r.stamps) && walletOffered(shop) };
+      if (typeof r === "string") return { failStatus: 404, error: r };
+      return { ...r, wallet: Boolean(r.phone && r.stamps) && walletOffered(shop), ...(await noticeInfo(shop, r.phone)), bookUrl: `${origin(request)}/${shop.slug}/reservar` };
     }
+    // ——— Clientes (registry of the whole shop) and "Avisar en su Wallet" ———
+    case "clientList":
+      return clientList(shop);
+    case "clientsCsv":
+      return clientsCsv(shop);
+    case "walletNotice":
+      return sendWalletNotice(shop, body.phone, body.message, { role: "owner", id: null, name: "Dueño" });
     case "walletLink": {
       return staffWalletLink(shop, body.phone, origin(request));
     }

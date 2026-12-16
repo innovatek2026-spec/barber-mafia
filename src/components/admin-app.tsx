@@ -9,7 +9,8 @@ import { PlanTab, type BillingInfo } from "./plan-tab";
 import { formatCLP, plansSummary, PRICES } from "@/lib/plans";
 import { LegalLinks } from "./legal";
 import type { Barber, Block, Booking, Product, Schedule, Service, Settings } from "@/lib/types";
-import { CashView, DepositSettings, InstagramCard, LostClientsView, StampsSettings, type DepositInfo } from "./caja-ui";
+import { CashView, DepositSettings, InstagramCard, StampsSettings, type DepositInfo } from "./caja-ui";
+import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
@@ -210,7 +211,7 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={(body, done) => (body.action === "setBookingStatus" && body.status === "realizada" ? setSheet({ kind: "complete", bookingId: Number(body.id) }) : safe(body, done))} onConfirm={confirmOne} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />}
       {tab === "caja" && <CashView post={post} products={data.products} barbers={data.barbers.map((x) => ({ id: x.id, name: x.name }))} today={data.today} stamp={data.bookings.filter((x) => x.status === "realizada").length} onChanged={() => void refresh()} say={say} />}
       {tab === "ganancias" && <EarningsView post={post} owner stamp={data.bookings.filter((b) => b.status === "realizada").length} />}
-      {tab === "clientes" && <LostClientsView post={post} shopName={data.settings.shopName} slug={data.settings.slug} showBarber say={say} />}
+      {tab === "clientes" && <ClientsView post={post} owner shopName={data.settings.shopName} slug={data.settings.slug} say={say} onOpen={(c) => setSheet({ kind: "client", phone: c.phone, name: c.name })} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
       {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}

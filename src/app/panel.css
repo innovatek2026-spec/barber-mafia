@@ -447,3 +447,40 @@ body:has(.pk){background:#0d1119}
 .pk label.cj-free{flex-direction:row;align-items:center;gap:10px;color:#fff;font-size:14px}
 .pk label.cj-free svg{color:#8fb0ff;flex-shrink:0}
 .pk label.cj-switch{display:inline-block;margin:0}
+
+/* ——— Clientes (registro de clientes) y "Avisar en su Wallet" ——— */
+.cl-views{margin-bottom:12px}
+.cl-views button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+.cl-tools{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
+.cl-search{position:relative}
+.cl-search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--soft);pointer-events:none}
+.pk .cl-search input{padding-left:38px;-webkit-appearance:none;appearance:none}
+.cl-bar{display:flex;align-items:center;gap:10px}
+.cl-bar .pk-sort{flex:1;min-width:0}
+.cl-csv{flex-shrink:0;display:inline-flex;align-items:center;gap:6px}
+.cl-count{margin:0 0 8px;font-size:12.5px}
+.cl-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.cl-row{width:100%;display:flex;align-items:center;gap:10px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:#fff;font:inherit;cursor:pointer}
+.cl-row:active{border-color:var(--a)}
+.cl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cl-main b{font-weight:800;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-main small{color:var(--soft);font-size:12.5px}
+.cl-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.cl-tags em{display:inline-flex;align-items:center;gap:4px;font-style:normal;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;border:1px solid var(--line);color:#fff}
+.cl-tags .cl-next{background:rgba(255,106,19,.14);border-color:rgba(255,106,19,.5);color:#ffb78a}
+.cl-tags .cl-lost{background:rgba(255,190,60,.1);border-color:rgba(255,190,60,.4);color:#ffcf8a}
+.cl-tags .cl-stamps{color:#cfd8ff}
+.cl-tags .cl-stamps.due{background:rgba(43,108,255,.2);border-color:#6f97ff;color:#fff}
+.cl-tags .cl-wallet{color:#7be3a2;border-color:rgba(123,227,162,.4)}
+.cl-side{flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:1px}
+.cl-side strong{font-style:italic;font-weight:900;color:var(--a);font-size:15px;white-space:nowrap}
+.cl-side small{color:var(--soft);font-size:11px}
+.cl-side svg{color:var(--soft);margin-top:2px}
+.st-notice{margin:0 0 12px}
+.st-notice .st-row .pk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.st-notice-last{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;color:var(--soft);margin:0 0 6px}
+.st-notice-last b{color:#fff}
+.st-notice-box{background:rgba(255,106,19,.07);border:1px solid rgba(255,106,19,.35);border-radius:10px;padding:10px 12px}
+.st-notice-box .st-note{margin-bottom:2px}
+.st-count{display:block;text-align:right;color:var(--soft);font-size:11.5px;margin:0 0 8px}
+.st-notice-box .pk-btn.wide{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}

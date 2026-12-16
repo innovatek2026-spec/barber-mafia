@@ -43,6 +43,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" CRON_SECRET="$CRON
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" MP_MOCK="http://127.0.0.1:${MPPORT}" node scripts/test/mejoras2-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Google Wallet loyalty pass (fake Wallet API): class per shop, object per client, updates, isolation.
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" WALLET_PUBKEY="$TMP/wallet-pub.pem" WALLET_ISSUER="$WALLET_ISSUER" node scripts/test/wallet-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Clientes (registry, CSV, isolation) + "Avisar en su Wallet" (fake Wallet API: addMessage, 24 h cap, failures).
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" node scripts/test/clientes-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

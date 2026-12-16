@@ -1,6 +1,6 @@
 import { createHash, createHmac, createSign } from "node:crypto";
 import { stampState } from "./caja";
-import { q } from "./db";
+import { q, tx } from "./db";
 import { getShop } from "./shop";
 import type { Settings } from "./types";
 
@@ -246,4 +246,87 @@ export async function staffWalletLink(shop: Settings, phone: unknown, origin: st
   const [row] = await q<{ rsvp_token: string }>("select rsvp_token from bm_bookings where shop_id = $1 and client_phone = $2 order by day desc, start_min desc limit 1", [shop.id, p]);
   if (!row) return "Cliente no encontrado.";
   return { url: `${origin.replace(/\/$/, "")}/api/wallet/save?t=${row.rsvp_token}` };
+}
+
+// ——— "Avisar en su Wallet" (ficha del cliente) ———
+/** Our own cap, under Google's (about 3 notifying messages per pass per 24 h): 1 per client per 24 h. */
+export const NOTICE_HOURS = 24;
+const NOTICE_MAX = 300;
+export type NoticeSender = { role: "owner" | "barber"; id: number | null; name: string };
+export type NoticeInfo = { walletPass: boolean; lastNotice: { at: string; by: string } | null; noticedToday: boolean; nextNoticeAt: string | null };
+
+/** Only clients with a booking in this shop (and, for a barber, with him). */
+async function knownClient(shopId: number, phone: string, barberId?: number) {
+  const params: unknown[] = [shopId, phone];
+  if (barberId !== undefined) params.push(barberId);
+  const [row] = await q(`select 1 from bm_bookings where shop_id = $1 and client_phone = $2 ${barberId !== undefined ? "and barber_id = $3" : ""} limit 1`, params);
+  return Boolean(row);
+}
+
+/** For the ficha: does the client have a Wallet object of this shop, and when was the last notice. */
+export async function noticeInfo(shop: Settings, phone: string, barberId?: number): Promise<NoticeInfo> {
+  const none: NoticeInfo = { walletPass: false, lastNotice: null, noticedToday: false, nextNoticeAt: null };
+  if (!phone || !walletOffered(shop)) return none;
+  const [[pass], [last], mine] = await Promise.all([
+    q("select 1 from bm_wallet_passes where shop_id = $1 and client_phone = $2", [shop.id, phone]),
+    q<{ sent_at: Date; sent_by_name: string; recent: boolean; next_at: Date }>(
+      `select sent_at, sent_by_name, sent_at > now() - make_interval(hours => $3) as recent, sent_at + make_interval(hours => $3) as next_at
+         from bm_wallet_notices where shop_id = $1 and client_phone = $2 and status = 'sent' order by sent_at desc limit 1`, [shop.id, phone, NOTICE_HOURS]),
+    barberId !== undefined ? knownClient(shop.id, phone, barberId) : Promise.resolve(true),
+  ]);
+  return {
+    walletPass: Boolean(pass) && mine,
+    lastNotice: last ? { at: new Date(last.sent_at).toISOString(), by: String(last.sent_by_name) } : null,
+    noticedToday: Boolean(last?.recent),
+    nextNoticeAt: last?.recent ? new Date(last.next_at).toISOString() : null,
+  };
+}
+
+/**
+ * Adds the staff's message to the client's loyalty object (TEXT_AND_NOTIFY: the phone shows a notice).
+ * The 24 h slot is claimed in a short transaction (advisory lock per shop + client) before calling Google, so
+ * two taps at once still send one. A Wallet failure releases the slot, is logged as failed, and comes back as a
+ * friendly text; nothing else changes. Returns an error text, { failStatus, error }, or the sent notice.
+ */
+export async function sendWalletNotice(shop: Settings, phoneInput: unknown, messageInput: unknown, sender: NoticeSender, barberId?: number) {
+  if (!walletOffered(shop)) return "La tarjeta de sellos en Google Wallet no está activa.";
+  const phone = typeof phoneInput === "string" ? phoneInput.trim() : "";
+  if (!/^\+\d{10,15}$/.test(phone)) return "Este cliente no tiene celular.";
+  const message = typeof messageInput === "string" ? messageInput.replace(/\r/g, "").trim() : "";
+  if (message.length < 3) return "Escribe el mensaje del aviso.";
+  if (message.length > NOTICE_MAX) return `El aviso puede tener hasta ${NOTICE_MAX} caracteres.`;
+  if (!(await knownClient(shop.id, phone, barberId))) return "Cliente no encontrado.";
+  const [pass] = await q<{ object_id: string }>("select object_id from bm_wallet_passes where shop_id = $1 and client_phone = $2", [shop.id, phone]);
+  if (!pass) return "Este cliente todavía no tiene la tarjeta en su Google Wallet.";
+  const objectId = String(pass.object_id);
+  const claim = await tx(async (client) => {
+    await client.query("select pg_advisory_xact_lock(7270017, hashtext($1))", [`${shop.id}|${phone}`]);
+    const { rows } = await client.query(
+      `select 1 from bm_wallet_notices where shop_id = $1 and client_phone = $2 and sent_at > now() - make_interval(hours => $3)
+          and (status = 'sent' or (status = 'sending' and sent_at > now() - interval '2 minutes')) limit 1`, [shop.id, phone, NOTICE_HOURS]);
+    if (rows.length) return null;
+    const { rows: made } = await client.query(
+      `insert into bm_wallet_notices (shop_id, client_phone, object_id, message, sent_by, sent_by_id, sent_by_name) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
+      [shop.id, phone, objectId, message, sender.role, sender.id, sender.name.slice(0, 60)]);
+    return Number(made[0].id);
+  });
+  if (claim === null) return { failStatus: 429, error: "Ya avisaste hoy a este cliente. Puedes volver a avisarle 24 horas después del último aviso, o escribirle por WhatsApp." };
+  try {
+    await call("POST", `/loyaltyObject/${encodeURIComponent(objectId)}/addMessage`, { message: {
+      id: `aviso_${claim}`, header: shop.shopName.slice(0, 60) || "Tu barbería", body: message, messageType: "TEXT_AND_NOTIFY",
+    } });
+  } catch (error) {
+    const status = error instanceof WalletError ? error.status : 0;
+    const reason = error instanceof WalletError ? error.message.slice(0, 200) : "error";
+    await q("update bm_wallet_notices set status = 'failed', error = $1 where id = $2 and shop_id = $3", [reason, claim, shop.id]).catch(() => undefined);
+    console.error("wallet notice failed:", reason);
+    const text = status === 429
+      ? "Google Wallet no acepta más avisos para esta tarjeta por ahora. Inténtalo mañana, o escríbele por WhatsApp."
+      : status === 404
+        ? "No encontramos la tarjeta de este cliente en Google Wallet. Puedes enviarle de nuevo el enlace para guardarla, o escribirle por WhatsApp."
+        : "Google Wallet no respondió y el aviso no se envió. Inténtalo en un rato, o escríbele por WhatsApp.";
+    return { failStatus: 502, error: text };
+  }
+  const [row] = await q<{ sent_at: Date }>("update bm_wallet_notices set status = 'sent' where id = $1 and shop_id = $2 returning sent_at", [claim, shop.id]);
+  return { ok: true, sentAt: new Date(row?.sent_at ?? Date.now()).toISOString(), by: sender.name };
 }

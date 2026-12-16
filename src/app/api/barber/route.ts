@@ -7,7 +7,8 @@ import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
-import { staffWalletLink, syncWalletForBooking, walletOffered } from "@/lib/wallet";
+import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered } from "@/lib/wallet";
+import { clientList } from "@/lib/clients";
 import { after } from "next/server";
 import { completeBooking, earningsData, listProducts, lostClients, markInvited, rewardPhones } from "@/lib/caja";
 import { expireHolds } from "@/lib/deposit";
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (!body) return fail("Solicitud no válida.");
   // Read-only tools keep working while the shop is suspended.
-  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword", "slots", "clientProfile", "earnings", "lostClients"];
+  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword", "slots", "clientProfile", "earnings", "lostClients", "clientList"];
   if (isSuspended(shop) && !free.includes(String(body.action))) return fail("La barbería tiene el plan suspendido. Avísale al dueño.", 403);
   let error: string | null = null;
   switch (body.action) {
@@ -98,7 +99,19 @@ export async function POST(request: Request) {
       break;
     case "clientProfile": {
       const result = await clientProfile(shop.id, body.phone, body.name, shop.stampsEvery);
-      return typeof result === "string" ? fail(result, 404) : ok({ ...result, wallet: Boolean(result.phone && result.stamps) && walletOffered(shop) });
+      if (typeof result === "string") return fail(result, 404);
+      const url = new URL(request.url);
+      const site = `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`;
+      return ok({ ...result, wallet: Boolean(result.phone && result.stamps) && walletOffered(shop), ...(await noticeInfo(shop, result.phone, barber.id)), bookUrl: `${site}/${shop.slug}/reservar` });
+    }
+    // ——— Clientes: only his own (at least one booking with him) ———
+    case "clientList":
+      return ok(await clientList(shop, barber.id));
+    case "walletNotice": {
+      const result = await sendWalletNotice(shop, body.phone, body.message, { role: "barber", id: barber.id, name: barber.name }, barber.id);
+      if (typeof result === "string") return fail(result);
+      if ("failStatus" in result) return fail(String(result.error), Number(result.failStatus));
+      return ok(result);
     }
     case "walletLink": {
       const url = new URL(request.url);

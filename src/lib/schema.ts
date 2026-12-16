@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -307,9 +307,27 @@ create table if not exists bm_wallet_passes (
   updated_at timestamptz not null default now(),
   primary key (shop_id, client_phone)
 );
+-- v6: "Avisar en su Wallet" (ficha del cliente). A message written by the staff, added to the client's loyalty
+-- object with messageType TEXT_AND_NOTIFY. Our own cap is 1 per client per 24 h (rows sent, or sending for
+-- under 2 minutes). Also the log of who sent it (owner or barber id and name) and when. Failed sends stay as
+-- status failed with a short reason and do not count toward the cap.
+create table if not exists bm_wallet_notices (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  client_phone text not null,
+  object_id text not null default '',
+  message text not null,
+  sent_by text not null,
+  sent_by_id int,
+  sent_by_name text not null default '',
+  status text not null default 'sending',
+  error text,
+  sent_at timestamptz not null default now()
+);
+create index if not exists bm_wallet_notices_client on bm_wallet_notices (shop_id, client_phone, sent_at desc)
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Camera, LogOut, Settings as Gear } from "lucide-react";
 import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
 import type { Barber, Block, Booking, Product, Schedule } from "@/lib/types";
-import { LostClientsView } from "./caja-ui";
+import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
@@ -161,7 +161,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
           onSlot={data.suspended ? undefined : (barberId, date, time) => setSheet({ kind: "slot", barberId, date, time })} ghost={sheet?.kind === "slot" ? sheet : null} />
       </>)}
       {tab === "ganancias" && <EarningsView post={post} owner={false} stamp={data.bookings.length + data.bookings.filter((b) => b.status === "realizada").length} />}
-      {tab === "clientes" && <LostClientsView post={post} shopName={data.shopName} slug={data.shopSlug} showBarber={false} say={say} />}
+      {tab === "clientes" && <ClientsView post={post} owner={false} shopName={data.shopName} slug={data.shopSlug} say={say} onOpen={(c) => setSheet({ kind: "client", phone: c.phone, name: c.name })} />}
       {tab === "lista" && (
         <section className="pk-section">
           <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>

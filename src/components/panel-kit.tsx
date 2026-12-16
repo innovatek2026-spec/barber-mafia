@@ -27,7 +27,7 @@ const authHeader = (): Record<string, string> => { const token = appToken(); ret
 export async function api<T = Record<string, unknown>>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, body === undefined ? { cache: "no-store", headers: authHeader() } : { method: "POST", headers: { "Content-Type": "application/json", ...authHeader() }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(data.error || "Algo falló. Inténtalo de nuevo."), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(data.error || "Algo falló. Inténtalo de nuevo."), { status: response.status, retryIn: Number(data.retryIn) || 0 });
   return data as T;
 }
 

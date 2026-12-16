@@ -61,6 +61,17 @@ async function walkIn(s, date, time, name, phone) {
   return r.data.id;
 }
 const tokenOf = async (s, id) => (await s.app.get("/api/barber")).data.bookings.find((b) => b.id === id)?.rsvpToken;
+/** Sello verificado: the barber/owner sends the code and the test reads it where the client sees it (/cita). */
+async function stampCode(s, id, staff = s.app) {
+  const path = staff === s.app ? "/api/barber" : "/api/admin";
+  const r = await staff.post(path, { action: "sendStampCode", id });
+  if (r.status !== 200) throw new Error(`sendStampCode ${id}: ${JSON.stringify(r.data)}`);
+  const all = [...(await s.owner.get("/api/admin")).data.bookings, ...((await s.owner.get("/api/admin?past=1")).data.bookings ?? [])];
+  const token = all.find((b) => b.id === id)?.rsvpToken;
+  const code = (await new Client().get(`/api/cita?t=${token}`)).data?.stampCode?.code;
+  if (!code) throw new Error(`no code on /cita for ${id}`);
+  return code;
+}
 const state = async () => (await fetch(`${MOCK}/__state`)).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(fn, ms = 6000) {
@@ -125,13 +136,13 @@ async function main() {
   check("bad token → 404", (await new Client().get("/api/wallet/save?t=0123456789abcdef0123456789abcdef")).status === 404 && (await new Client().get("/api/wallet/save?t=hack")).status === 404);
 
   console.log("— Realizada / redeem update the pass");
-  await A.app.post("/api/barber", { action: "completeBooking", id: a0, method: "efectivo" });
+  await A.app.post("/api/barber", { action: "completeBooking", id: a0, method: "efectivo", stampCode: await stampCode(A, a0) });
   objA = await waitFor((s) => { const o = s.objects.find((x) => x.id === objectId); return o?.loyaltyPoints.balance.int === 1 ? o : null; });
   check("Realizada → PATCH stamps 1, '1 de 3'", objA && objA.textModulesData[0].body === "1 de 3 para tu corte gratis", objA?.loyaltyPoints);
   const a1 = await walkIn(A, chileDate(-11), "11:00", "(Demo) Wallet Uno", phone);
   const a2 = await walkIn(A, chileDate(-10), "11:00", "(Demo) Wallet Uno", phone);
-  await A.owner.post("/api/admin", { action: "completeBooking", id: a1, method: "tarjeta" });
-  await A.app.post("/api/barber", { action: "completeBooking", id: a2, method: "efectivo" });
+  await A.owner.post("/api/admin", { action: "completeBooking", id: a1, method: "tarjeta", stampCode: await stampCode(A, a1, A.owner) });
+  await A.app.post("/api/barber", { action: "completeBooking", id: a2, method: "efectivo", stampCode: await stampCode(A, a2) });
   objA = await waitFor((s) => { const o = s.objects.find((x) => x.id === objectId); return o?.loyaltyPoints.balance.int === 3 && o.messages?.length ? o : null; });
   check("card full → stamps 3, 'Corte gratis ¡Listo!'", objA && objA.secondaryLoyaltyPoints.balance.string === "¡Listo!" && objA.textModulesData[0].body.includes("gratis"), objA?.secondaryLoyaltyPoints);
   check("card full → one TEXT_AND_NOTIFY message", objA?.messages?.length === 1 && objA.messages[0].messageType === "TEXT_AND_NOTIFY" && objA.messages[0].body.includes(`GW A ${RUN}`), objA?.messages);
@@ -140,7 +151,7 @@ async function main() {
   st = await state();
   check("re-recording a Realizada doesn't notify twice", st.objects.find((x) => x.id === objectId).messages.length === 1);
   const a3 = await walkIn(A, chileDate(-5), "11:00", "(Demo) Wallet Uno", phone);
-  await A.app.post("/api/barber", { action: "completeBooking", id: a3, method: "efectivo", freeReward: true });
+  await A.app.post("/api/barber", { action: "completeBooking", id: a3, method: "efectivo", freeReward: true, stampCode: await stampCode(A, a3) });
   objA = await waitFor((s) => { const o = s.objects.find((x) => x.id === objectId); return o?.loyaltyPoints.balance.int === 0 ? o : null; });
   check("free cut redeemed → card back to 0 de 3", objA && objA.textModulesData[0].body === "0 de 3 para tu corte gratis", objA?.loyaltyPoints);
   await A.app.post("/api/barber", { action: "setBookingStatus", id: a3, status: "confirmada" });
@@ -198,7 +209,7 @@ async function main() {
   st = await state();
   const objB = st.objects.find((o) => o.id === objectB);
   check("same phone at shop B → its own object in its own class", r.status === 303 && objectB && objectB !== objectId && objB.classId === `${ISSUER}.bm_shop_${B.shopId}` && st.classes.some((c) => c.id === objB.classId && c.programName.includes(`GW B ${RUN}`)), { objectB, cls: objB?.classId });
-  await B.app.post("/api/barber", { action: "completeBooking", id: b0, method: "efectivo" });
+  await B.app.post("/api/barber", { action: "completeBooking", id: b0, method: "efectivo", stampCode: await stampCode(B, b0) });
   await waitFor((s) => s.objects.find((x) => x.id === objectB)?.loyaltyPoints.balance.int === 1);
   st = await state();
   check("shop B's Realizada moves only shop B's pass (1 de 5); shop A's stays at its count", st.objects.find((x) => x.id === objectB).loyaltyPoints.balance.int === 1 && st.objects.find((x) => x.id === objectB).textModulesData[0].body === "1 de 5 para tu corte gratis" && st.objects.find((x) => x.id === objectId).loyaltyPoints.balance.int !== 1);

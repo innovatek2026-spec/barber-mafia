@@ -315,7 +315,7 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
           {profile.visits.map((v) => (
             <li key={v.id} className={`st-${v.status}`}>
               <span className="st-hd"><b>{shortDate(v.date)}</b><small>{v.time}</small></span>
-              <span className="st-hm"><b>{v.serviceName}</b><small>{showBarber ? `${v.barberName} · ` : ""}{v.date > today && v.status === "confirmada" ? "Próxima" : STATUS[v.status]}{v.source === "manual" ? " · en el local" : ""}</small></span>
+              <span className="st-hm"><b>{v.serviceName}</b><small>{showBarber ? `${v.barberName} · ` : ""}{v.date > today && v.status === "confirmada" ? "Próxima" : STATUS[v.status]}{v.source === "manual" ? " · en el local" : ""}{profile.stamps && v.status === "realizada" && !v.freeReward && <StampBadge v={v} />}</small></span>
               <span className="st-hp">{price(v.price)}</span>
             </li>
           ))}
@@ -323,6 +323,13 @@ function ClientSheet({ who, post, showBarber, today, onClose, onBookAgain, say }
       </>)}
     </Sheet>
   );
+}
+
+/** Ficha: was this visit's stamp verified with the client's code? */
+function StampBadge({ v }: { v: Booking }) {
+  if (v.stampCheck === "codigo") return <em className="st-stamp ok" title="El cliente dictó el código correcto">✓ Sello verificado</em>;
+  if (v.stampCheck === "anterior") return <em className="st-stamp old" title="Realizada antes de los códigos: su sello se mantiene">Sello (antes del código)</em>;
+  return <em className="st-stamp no" title="Realizada sin código: no suma sello">Sin sello</em>;
 }
 
 const noticeWhen = (iso: string) => new Date(iso).toLocaleString("es-CL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" });

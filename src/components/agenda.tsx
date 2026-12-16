@@ -89,6 +89,9 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
 }) {
   const [day, setDay] = useState(today);
   const [mode, setMode] = useState<"dia" | "semana">("dia");
+  // Realizadas leave the agenda once marked (view only: the rows stay for stamps, clients, caja and earnings,
+  // and the slot stays taken for new bookings). "Ver realizadas (N)" shows them again. Default: hidden.
+  const [showDone, setShowDone] = useState(false);
   const [now, setNow] = useState(() => chileNow());
   const scroller = useRef<HTMLDivElement>(null);
   const scrolledFor = useRef("");
@@ -118,6 +121,8 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
     scroller.current.scrollTo({ top: Math.max(0, px(target)), behavior: "auto" });
   });
 
+  const colIds = new Set(columns.map((c) => c.id));
+  const doneCount = visibleDays.reduce((n, d) => n + (byDay.get(d) ?? []).filter((b) => b.status === "realizada" && colIds.has(b.barberId)).length, 0);
   const step = week7 ? 7 : 1;
   const hours: number[] = [];
   for (let m = range.start; m <= range.end; m += 30) hours.push(m);
@@ -146,6 +151,11 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
             <button type="button" className={week7 ? "active" : ""} onClick={() => setMode("semana")}>Semana</button>
           </div>
         )}
+        {doneCount > 0 && (
+          <button type="button" className={`ag-done-toggle ${showDone ? "on" : ""}`} aria-pressed={showDone} onClick={() => setShowDone(!showDone)}>
+            {showDone ? `Ocultar realizadas (${doneCount})` : `Ver realizadas (${doneCount})`}
+          </button>
+        )}
       </div>
       {!week7 && (
         <div className="ag-strip" role="tablist" aria-label="Días de la semana">
@@ -170,7 +180,9 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
             {hours.map((m) => <span key={m} style={{ top: px(m) }} className={m % 60 ? "half" : ""}>{m % 60 ? "" : hhmm(m)}</span>)}
           </div>
           {cols.map((c) => {
-            const list = (byDay.get(c.date) ?? []).filter((b) => b.barberId === c.barberId);
+            const all = (byDay.get(c.date) ?? []).filter((b) => b.barberId === c.barberId);
+            const list = showDone ? all : all.filter((b) => b.status !== "realizada");
+            const hidden = showDone ? [] : all.filter((b) => b.status === "realizada");
             const lane = lanes(list);
             const dayHours = c.schedule?.[dow(c.date)];
             const closed = !dayHours?.open;
@@ -178,7 +190,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
             return (
               <div key={c.key} className={`ag-col ${c.date === today ? "is-today" : ""} ${onSlot ? "tappable" : ""}`}
                 onClick={onSlot && c.barberId ? (e) => {
-                  if ((e.target as HTMLElement).closest(".ag-ev")) return;
+                  if ((e.target as HTMLElement).closest(".ag-ev, .ag-taken")) return;
                   const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
                   const m = Math.min(range.end - 15, Math.max(range.start, range.start + Math.floor(((y / SLOT_PX) * 30) / 15) * 15));
                   onSlot(c.barberId, c.date, hhmm(m));
@@ -192,6 +204,11 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
                 {dayBlocks.map((k) => {
                   const s = k.startTime ? toMin(k.startTime) : range.start, e = k.endTime ? toMin(k.endTime) : range.end;
                   return <div key={k.id} className="ag-off ag-blocked" style={{ top: px(Math.max(s, range.start)), height: px(Math.min(e, range.end)) - px(Math.max(s, range.start)) }}><span>{week7 ? "" : k.reason || "Bloqueado"}</span></div>;
+                })}
+                {hidden.map((b) => {
+                  // A hidden Realizada still holds its time: a faint, unlabeled mark that swallows the tap.
+                  const s = toMin(b.time), e = Math.max(s + 15, toMin(b.endTime || b.time) || s + (b.duration || 30));
+                  return <div key={`t${b.id}`} className="ag-taken" aria-hidden="true" title="Hora ocupada (realizada)" style={{ top: px(s) + 1, height: px(e) - px(s) - 2 }} />;
                 })}
                 {list.map((b) => {
                   const s = toMin(b.time), e = Math.max(s + 15, toMin(b.endTime || b.time) || s + (b.duration || 30));
@@ -214,7 +231,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
             );
           })}
         </div>
-        {!week7 && !multi && !(byDay.get(day) ?? []).some((b) => b.status !== "cancelada") && <p className="ag-empty">Sin reservas este día.</p>}
+        {!week7 && !multi && !(byDay.get(day) ?? []).some((b) => b.status !== "cancelada" && (showDone || b.status !== "realizada")) && <p className="ag-empty">{doneCount && !showDone ? "Todo realizado ✓" : "Sin reservas este día."}</p>}
       </div>
       <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>👍 El cliente dijo «Voy»</span><span>Cada cliente, un color</span>{onSlot && <span className="ag-tip">Toca un espacio libre para agendar o bloquear</span>}</div>
     </div>

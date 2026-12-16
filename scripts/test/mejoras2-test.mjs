@@ -65,6 +65,17 @@ async function walkIn(s, date, time, name, phone = "", client = s.app) {
   if (r.status !== 200) throw new Error(`walk-in ${name}: ${JSON.stringify(r.data)}`);
   return r.data.id;
 }
+/** Sello verificado: the barber/owner sends the code and the test reads it where the client sees it (/cita). */
+async function stampCode(s, id, staff = s.app) {
+  const path = staff === s.app ? "/api/barber" : "/api/admin";
+  const r = await staff.post(path, { action: "sendStampCode", id });
+  if (r.status !== 200) throw new Error(`sendStampCode ${id}: ${JSON.stringify(r.data)}`);
+  const all = [...(await s.owner.get("/api/admin")).data.bookings, ...((await s.owner.get("/api/admin?past=1")).data.bookings ?? [])];
+  const token = all.find((b) => b.id === id)?.rsvpToken;
+  const code = (await new Client().get(`/api/cita?t=${token}`)).data?.stampCode?.code;
+  if (!code) throw new Error(`no code on /cita for ${id}`);
+  return code;
+}
 const bookingOf = async (s, id) => (await s.owner.get("/api/admin")).data.bookings.find((b) => b.id === id);
 
 async function main() {
@@ -180,18 +191,19 @@ async function main() {
   check("owner turns stamps on (every 2)", r.status === 200 && (await A.owner.get("/api/admin")).data.settings.stampsEvery === 2, r.data);
   const sp = "+56970000222";
   const s1 = await walkIn(A, chileDate(-10), "11:00", "(Demo) Sellos", sp);
-  r = await A.app.post("/api/barber", { action: "completeBooking", id: s1, method: "efectivo", freeReward: true });
+  const c1 = await stampCode(A, s1);
+  r = await A.app.post("/api/barber", { action: "completeBooking", id: s1, method: "efectivo", freeReward: true, stampCode: c1 });
   check("free cut refused before the card is full", r.status === 400 && /todavía no tiene/.test(r.data?.error || ""), r.data);
-  await A.app.post("/api/barber", { action: "completeBooking", id: s1, method: "efectivo" });
+  await A.app.post("/api/barber", { action: "completeBooking", id: s1, method: "efectivo", stampCode: c1 }); // refused try rolled back: the code is still good
   const s2 = await walkIn(A, chileDate(-5), "11:00", "(Demo) Sellos", sp);
-  await A.owner.post("/api/admin", { action: "completeBooking", id: s2, method: "efectivo" });
+  await A.owner.post("/api/admin", { action: "completeBooking", id: s2, method: "efectivo", stampCode: await stampCode(A, s2, A.owner) });
   adminA = (await A.owner.get("/api/admin")).data;
   check("after 2 realizadas the client's next cut is free (rewards list)", adminA.rewards.includes(sp), adminA.rewards);
   check("another shop's rewards don't include the client", !(await B.owner.get("/api/admin")).data.rewards.includes(sp));
   let prof = (await A.app.post("/api/barber", { action: "clientProfile", phone: sp })).data;
   check("ficha del cliente shows the stamps (2 of 2, due)", prof.stamps?.count === 2 && prof.stamps.due === true, prof.stamps);
   const s3 = await walkIn(A, today, "07:30", "(Demo) Sellos", sp);
-  r = await A.app.post("/api/barber", { action: "completeBooking", id: s3, method: "efectivo", freeReward: true });
+  r = await A.app.post("/api/barber", { action: "completeBooking", id: s3, method: "efectivo", freeReward: true, stampCode: await stampCode(A, s3) });
   bk = await bookingOf(A, s3);
   check("redeeming: charged $0, marked free", r.status === 200 && bk.charged === 0 && bk.freeReward === true, bk);
   prof = (await A.app.post("/api/barber", { action: "clientProfile", phone: sp })).data;

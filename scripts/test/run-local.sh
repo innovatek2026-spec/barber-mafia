@@ -45,6 +45,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" MP_MOCK="http://12
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" WALLET_PUBKEY="$TMP/wallet-pub.pem" WALLET_ISSUER="$WALLET_ISSUER" node scripts/test/wallet-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Clientes (registry, CSV, isolation) + "Avisar en su Wallet" (fake Wallet API: addMessage, 24 h cap, failures).
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" node scripts/test/clientes-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Sello verificado con código (fake Graph API for the WhatsApp send) + agenda sin realizadas (view only).
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WA_SENT="$TMP/sent.jsonl" node scripts/test/sello-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

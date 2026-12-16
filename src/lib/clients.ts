@@ -52,8 +52,8 @@ export async function clientList(shop: Pick<Settings, "id" | "stampsEvery">, bar
               (array_agg(barber_name order by day, start_min) filter (where status = 'confirmada' and day >= $2::date))[1] as next_barber
          from k group by ckey
      ), st as (
-       select client_phone, count(*) filter (where status = 'realizada' and not free_reward and (day + make_interval(mins => start_min)) > coalesce(last_free, '-infinity'::timestamp))::int as n
-         from (select client_phone, status, free_reward, day, start_min,
+       select client_phone, count(*) filter (where status = 'realizada' and stamp_ok and not free_reward and (day + make_interval(mins => start_min)) > coalesce(last_free, '-infinity'::timestamp))::int as n
+         from (select client_phone, status, stamp_ok, free_reward, day, start_min,
                       max(case when free_reward and status = 'realizada' then day + make_interval(mins => start_min) end) over (partition by client_phone) as last_free
                  from bm_bookings where shop_id = $1 and client_phone <> '') z
         group by client_phone

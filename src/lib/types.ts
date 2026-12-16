@@ -25,6 +25,8 @@ export type Booking = {
   depositAmount?: number; depositStatus?: string; holdUntil?: string | null;
   /** The client's own link (/cita/<token>): "Voy" / "Cancelar". */
   rsvpToken?: string; rsvp?: "voy" | "cancelo" | null;
+  /** Sello verificado: the visit counts as a stamp; how it was checked ("codigo", "sin_sello", "anterior" = before codes). */
+  stampOk?: boolean; stampCheck?: "codigo" | "sin_sello" | "anterior" | null;
 };
 export type PublicBarber = Pick<Barber, "id" | "name" | "specialty" | "bio" | "photo"> & { workDays: boolean[] };
 export type PublicService = Pick<Service, "id" | "name" | "description" | "price" | "duration" | "photo" | "caption">;

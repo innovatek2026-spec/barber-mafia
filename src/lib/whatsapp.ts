@@ -303,3 +303,36 @@ export async function waStatus(shopId: number) {
     lastInbound: counts?.last ? new Date(counts.last).toISOString() : null,
   };
 }
+
+// ---------- sello verificado: the code goes to the booker's WhatsApp ----------
+/**
+ * Can the platform's Cloud API number send the stamp code? Independent of the bot switch (the bot stays off on
+ * the SaaS): only needs WA_TOKEN + WA_PHONE_NUMBER_ID, and WA_STAMP_CODE=off turns it off.
+ * Outside WhatsApp's 24 h window only an approved template is delivered: set WA_OTP_TEMPLATE (an
+ * "authentication" template with a copy-code button) and optionally WA_OTP_TEMPLATE_LANG (default "es").
+ * Without a template the code goes as free-form text, which WhatsApp only delivers inside the 24 h window.
+ */
+export const stampCodeWaReady = () => env("WA_STAMP_CODE") !== "off" && Boolean(env("WA_TOKEN") && env("WA_PHONE_NUMBER_ID"));
+
+export async function sendStampCodeWa(phone: string, code: string, shopName: string): Promise<{ sent: boolean; mode: string; error?: string }> {
+  if (!stampCodeWaReady()) return { sent: false, mode: "off" };
+  const to = phone.replace(/\D/g, "");
+  if (!to) return { sent: false, mode: "off", error: "sin teléfono" };
+  const template = env("WA_OTP_TEMPLATE");
+  const payload: Outgoing = template
+    ? { type: "template", template: { name: template, language: { code: env("WA_OTP_TEMPLATE_LANG") || "es" }, components: [
+        { type: "body", parameters: [{ type: "text", text: code }] },
+        { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: code }] },
+      ] } }
+    : textMsg(`*${code}* es tu código para sumar el sello en ${shopName} 💈\n\nDíctaselo a tu barbero. Vence en 10 minutos. Si no estás en la barbería, ignora este mensaje.`);
+  try {
+    const result = await graphSend(to, payload);
+    await log(to, "out", "stamp_code", `${template ? "template" : "text"} ${result.replace(/\d{4}(?!\d)/g, "····")}`.slice(0, 300));
+    return { sent: true, mode: template ? "template" : "text" };
+  } catch (error) {
+    const message = (error instanceof Error ? error.message : String(error)).replace(/\b\d{4}\b/g, "····");
+    console.error("wa stamp code failed", message.slice(0, 200));
+    await log(to, "error", "stamp_code", message);
+    return { sent: false, mode: template ? "template" : "text", error: message.slice(0, 200) };
+  }
+}

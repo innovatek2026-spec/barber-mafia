@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -324,10 +324,45 @@ create table if not exists bm_wallet_notices (
   error text,
   sent_at timestamptz not null default now()
 );
-create index if not exists bm_wallet_notices_client on bm_wallet_notices (shop_id, client_phone, sent_at desc)
+create index if not exists bm_wallet_notices_client on bm_wallet_notices (shop_id, client_phone, sent_at desc);
+-- v7: sello verificado con código. A stamp counts only for a Realizada with stamp_ok = true: the client dictated
+-- the random code sent to the booker's WhatsApp (or shown on the booker's /cita link). Realizadas done before v7
+-- keep their stamps (stamp_ok = true, stamp_check 'anterior'). stamp_check: 'codigo' verified, 'sin_sello'
+-- marked without stamp, 'anterior' before v7, null = not applicable (stamps off / no phone / not done).
+alter table bm_bookings add column if not exists stamp_ok boolean;
+alter table bm_bookings add column if not exists stamp_check text;
+alter table bm_bookings add column if not exists stamp_verified_at timestamptz;
+update bm_bookings set stamp_ok = true, stamp_check = coalesce(stamp_check, 'anterior') where stamp_ok is null and status = 'realizada';
+update bm_bookings set stamp_ok = false where stamp_ok is null;
+alter table bm_bookings alter column stamp_ok set default false;
+alter table bm_bookings alter column stamp_ok set not null;
+-- v7: the codes. code_hash = salt + HMAC-SHA256 (server key) of the code; code_box = the same code sealed with
+-- AES-GCM only so the booker's /cita page can show it, wiped when the code is used, replaced, expired or locked.
+-- 10 minutes, 5 attempts, single use; a new code replaces the previous one (replaced_at).
+create table if not exists bm_stamp_codes (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  booking_id int not null references bm_bookings(id) on delete cascade,
+  client_phone text not null,
+  code_hash text not null,
+  code_box text,
+  attempts int not null default 0,
+  channel text not null default 'cita',
+  wa_status text,
+  wa_error text,
+  sent_by text not null,
+  sent_by_id int,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz,
+  replaced_at timestamptz
+);
+create index if not exists bm_stamp_codes_booking on bm_stamp_codes (booking_id, id desc);
+create index if not exists bm_stamp_codes_shop on bm_stamp_codes (shop_id, created_at desc);
+create index if not exists bm_stamp_codes_phone on bm_stamp_codes (client_phone, created_at desc)
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");
@@ -377,11 +412,11 @@ export async function copyLegacyData(client: PoolClient) {
       on conflict (id) do nothing`);
   }
   if (await exists("bm_bookings")) {
-    await client.query(`insert into bm_bookings (id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email, status, code, wa_confirmed_at, created_at)
+    await client.query(`insert into bm_bookings (id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email, status, code, wa_confirmed_at, created_at, stamp_ok, stamp_check)
       select k.id, 1, k.barber_id, case when exists (select 1 from bm_services s where s.id = k.service_id) then k.service_id end, k.barber_name, k.service_name, k.price, k.duration, k.day, k.start_min, k.end_min,
              k.client_name, k.client_phone, k.client_email, k.status,
              coalesce(to_jsonb(k)->>'code', substr(replace(gen_random_uuid()::text, '-', ''), 1, 20)),
-             (to_jsonb(k)->>'wa_confirmed_at')::timestamptz, k.created_at
+             (to_jsonb(k)->>'wa_confirmed_at')::timestamptz, k.created_at, k.status = 'realizada', case when k.status = 'realizada' then 'anterior' end
       from public.bm_bookings k
       where exists (select 1 from bm_barbers b where b.id = k.barber_id)
         and not exists (select 1 from bm_bookings x where x.code = to_jsonb(k)->>'code')

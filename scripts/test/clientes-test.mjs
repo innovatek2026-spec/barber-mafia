@@ -69,8 +69,20 @@ async function book(s, barberIdx, date, time, name, phone) {
   if (r.status !== 200) throw new Error(`booking ${name}: ${JSON.stringify(r.data)}`);
   return r.data.id;
 }
-const done = async (s, id, extra = {}) => {
-  const r = await s.owner.post("/api/admin", { action: "completeBooking", id, method: "efectivo", ...extra });
+/** Sello verificado: the barber/owner sends the code and the test reads it where the client sees it (/cita). */
+async function stampCode(s, id, staff = s.app) {
+  const path = staff === s.app ? "/api/barber" : "/api/admin";
+  const r = await staff.post(path, { action: "sendStampCode", id });
+  if (r.status !== 200) throw new Error(`sendStampCode ${id}: ${JSON.stringify(r.data)}`);
+  const all = [...(await s.owner.get("/api/admin")).data.bookings, ...((await s.owner.get("/api/admin?past=1")).data.bookings ?? [])];
+  const token = all.find((b) => b.id === id)?.rsvpToken;
+  const code = (await new Client().get(`/api/cita?t=${token}`)).data?.stampCode?.code;
+  if (!code) throw new Error(`no code on /cita for ${id}`);
+  return code;
+}
+/** Realizada from the owner panel; with withCode the client's stamp is verified (stamps must be on). */
+const done = async (s, id, extra = {}, withCode = false) => {
+  const r = await s.owner.post("/api/admin", { action: "completeBooking", id, method: "efectivo", ...extra, ...(withCode ? { stampCode: await stampCode(s, id, s.owner) } : {}) });
   if (r.status !== 200) throw new Error(`complete ${id}: ${JSON.stringify(r.data)}`);
 };
 const tokenOf = async (s, id) => (await s.owner.get("/api/admin")).data.bookings.find((b) => b.id === id)?.rsvpToken
@@ -94,16 +106,19 @@ async function main() {
   const cera = (await A.owner.get("/api/admin")).data.products[0];
   const p1a = await book(A, 0, chileDate(-20), "11:00", "(Demo) Pedro Uno", P1);
   const p1b = await book(A, 0, chileDate(-6), "11:00", "(Demo) Pedro Uno", P1);
-  await done(A, p1a);
-  await done(A, p1b, { charged: 9000, tip: 1000, products: [{ productId: cera.id, qty: 1 }] });
+  // Stamps on while the visits are done, so they are verified with the client's code (only those count).
+  await A.owner.post("/api/admin", { action: "saveStamps", every: 5 });
+  await done(A, p1a, {}, true);
+  await done(A, p1b, { charged: 9000, tip: 1000, products: [{ productId: cera.id, qty: 1 }] }, true);
   const p1next = await book(A, 1, chileDate(3), "15:30", "(Demo) Pedro Uno", P1);
   const p2a = await book(A, 1, chileDate(-40), "12:00", "(Demo) Pablo Dos", P2);
-  await done(A, p2a);
+  await done(A, p2a, {}, true);
   const w1 = await book(A, 0, chileDate(-15), "13:00", "Juan Sin Fono", "");
   const w2 = await book(A, 0, chileDate(-2), "13:00", "  juan   sin fono ", "");
   await done(A, w1); await done(A, w2);
   const p4a = await book(A, 0, chileDate(-4), "16:00", "(Demo) Paula Cuatro", P4);
-  await done(A, p4a);
+  await done(A, p4a, {}, true);
+  await A.owner.post("/api/admin", { action: "saveStamps", every: 0 });
   await book(A, 1, chileDate(-1), "17:00", "=HYPERLINK(\"http://x\")", "+56972220009");
   // B: the same phone P1 is also a client of shop B (one booking ahead).
   await book(B, 0, chileDate(2), "11:00", "(Demo) Pedro En B", P1);

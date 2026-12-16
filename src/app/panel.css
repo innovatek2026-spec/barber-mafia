@@ -484,3 +484,39 @@ body:has(.pk){background:#0d1119}
 .st-notice-box .st-note{margin-bottom:2px}
 .st-count{display:block;text-align:right;color:var(--soft);font-size:11.5px;margin:0 0 8px}
 .st-notice-box .pk-btn.wide{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}
+/* Sello verificado (Marcar realizada): code to the booker's WhatsApp, dictated back to the barber */
+.sv{background:linear-gradient(180deg,rgba(37,211,102,.1),rgba(37,211,102,.04));border:1px solid rgba(37,211,102,.38);border-radius:14px;padding:12px;margin:0 0 14px}
+.sv-head{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+.sv-head>span:last-child{display:flex;flex-direction:column;gap:2px}
+.sv-head b{font-size:15.5px}
+.sv-head small{color:var(--soft);font-size:12.5px;line-height:1.35}
+.sv-ico{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:rgba(37,211,102,.18);color:#4ee38a;flex-shrink:0}
+.sv-send{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;border:0;border-radius:12px;background:#25d366;color:#06240f;font-weight:800;font-size:16px;padding:0 14px;text-align:center;line-height:1.2}
+.sv-send:disabled{opacity:.6}
+.sv-status{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-size:13.5px;color:#bff5d3}
+.sv-status svg{flex-shrink:0;color:#4ee38a}
+.sv-status.off,.sv-status.off svg{color:#ffc46b}
+.pk label.sv-field{margin-bottom:10px;color:var(--soft)}
+.pk .sv-code{font-size:34px;font-weight:800;letter-spacing:.5em;text-align:center;padding:12px 0 12px .5em;min-height:64px;border-radius:12px;font-variant-numeric:tabular-nums;background:rgba(0,0,0,.25);border:1.5px solid rgba(255,255,255,.25)}
+.pk .sv-code:focus{border-color:#25d366}
+.pk .sv-code.bad{border-color:#ff7a66;animation:sv-shake .3s}
+@keyframes sv-shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.sv-row{display:flex;gap:8px;flex-wrap:wrap}
+.sv-row .pk-btn{flex:1;min-height:40px}
+.sv-tip{margin:8px 0 0}
+.sv-error{margin:10px 0 0}
+.sv-actions{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.pk-btn.sv-confirm{background:#25d366;color:#06240f;font-style:normal}
+.pk-btn.sv-confirm:disabled{background:rgba(37,211,102,.28);color:rgba(255,255,255,.75)}
+.pk-btn.sv-skip{min-height:46px;font-size:14px;font-style:normal;font-weight:700;color:var(--soft)}
+.sv-done,.sv-nophone{display:flex;align-items:center;gap:6px;margin:0 0 12px;font-size:13.5px}
+.sv-done{color:#4ee38a}
+.sv-nophone{color:#ffc46b}
+.st-stamp{font-style:normal;font-size:11px;font-weight:700;border-radius:999px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.st-stamp.ok{background:rgba(37,211,102,.16);color:#4ee38a}
+.st-stamp.no{background:rgba(255,196,107,.14);color:#ffc46b}
+.st-stamp.old{background:rgba(255,255,255,.08);color:var(--soft)}
+/* Agenda: realizadas hidden by default ("Ver realizadas (N)"); their time stays visibly taken */
+.ag-done-toggle{margin-left:auto;background:none;border:1px solid var(--line);border-radius:999px;color:var(--soft);font-size:12px;font-weight:600;padding:5px 10px;white-space:nowrap}
+.ag-done-toggle.on{color:#fff;border-color:rgba(255,255,255,.3)}
+.ag-taken{position:absolute;left:2px;right:2px;border-radius:6px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 6px,transparent 6px 12px);border:1px dashed rgba(255,255,255,.1);z-index:1}

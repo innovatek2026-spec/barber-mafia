@@ -2,8 +2,8 @@
 
 // Caja y comisiones, productos, clientes que no vuelven, sellos, abono (owner settings) and the Instagram card.
 // Shared by the owner panel (/admin) and the barber app (/barbero) where it applies.
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CalendarHeart, ChevronLeft, ChevronRight, Copy, Gift, Camera as Instagram, Minus, Package, Plus, Receipt, Send, Trash2, UserX, Wallet } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BadgeCheck, Check, CircleAlert, Link2, RotateCw, ShieldCheck, Stamp, Banknote, CalendarHeart, ChevronLeft, ChevronRight, Copy, Gift, Camera as Instagram, Minus, Package, Plus, Receipt, Send, Trash2, UserX, Wallet } from "lucide-react";
 import type { Booking, Product } from "@/lib/types";
 import { waMeLink } from "@/lib/phone";
 import { comeBackText } from "@/lib/wa-text";
@@ -25,6 +25,78 @@ const clean = (name: string) => name.replace(/^\(.*?\)\s*/, "").trim();
 const first = (name: string) => clean(name).split(/\s+/)[0] || name;
 const digits = (v: string) => Number(v.replace(/\D/g, "")) || 0;
 
+// ——— Sello verificado (inside "Marcar realizada") ———
+type CodeSent = { expiresAt: string; resendIn: number; phone: string; whatsapp: boolean; rsvpToken: string; at: number };
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const errText = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/**
+ * The barber taps "Enviar código al WhatsApp del cliente": a random code goes to the phone that booked (and is
+ * shown on that booking's /cita link). The person in the chair dictates it; only a correct code adds the stamp.
+ */
+function StampVerify({ booking, post, sent, setSent, code, setCode, error, setError, inputRef }: {
+  booking: Booking; post: Post; sent: CodeSent | null; setSent: (s: CodeSent | null) => void; code: string; setCode: (c: string) => void;
+  error: string; setError: (e: string) => void; inputRef: React.RefObject<HTMLInputElement | null>;
+}) {
+  const [sending, setSending] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [waitUntil, setWaitUntil] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
+  const left = sent ? Math.max(0, Math.floor((Date.parse(sent.expiresAt) - now) / 1000)) : 0;
+  const resendLeft = Math.max(0, Math.ceil(((sent ? sent.at + sent.resendIn * 1000 : 0) - now) / 1000), Math.ceil((waitUntil - now) / 1000));
+  const expired = Boolean(sent) && left === 0;
+  async function send() {
+    setSending(true); setError("");
+    try {
+      const r = await post<Omit<CodeSent, "at">>({ action: "sendStampCode", id: booking.id });
+      setSent({ ...r, at: Date.now() }); setCode("");
+      window.setTimeout(() => inputRef.current?.focus(), 50);
+    } catch (e) {
+      const retry = Number((e as { retryIn?: number }).retryIn) || 0;
+      if (retry) setWaitUntil(Date.now() + retry * 1000);
+      setError(errText(e, "No se pudo enviar el código."));
+    }
+    setSending(false);
+  }
+  const citaLink = sent?.rsvpToken && typeof window !== "undefined" ? `${window.location.origin}/cita/${sent.rsvpToken}` : "";
+  const linkWa = citaLink ? waMeLink(booking.phone, `Hola ${first(booking.name)} 👋 Tu código para sumar el sello está en el link de tu cita: ${citaLink}`) : "";
+  return (
+    <section className="sv" aria-label="Sello verificado">
+      <div className="sv-head">
+        <span className="sv-ico"><Stamp size={20} aria-hidden="true" /></span>
+        <span><b>¿Suma sello?</b><small>El cliente te dicta el código que le llega al WhatsApp con que reservó.</small></span>
+      </div>
+      {!sent ? (
+        <button type="button" className="sv-send" disabled={sending || resendLeft > 0} onClick={() => void send()}>
+          <WhatsAppIcon size={20} /> {sending ? "Enviando…" : resendLeft > 0 ? `Espera ${resendLeft} s` : "Enviar código al WhatsApp del cliente"}
+        </button>
+      ) : (
+        <>
+          <p className={`sv-status ${expired ? "off" : ""}`}>
+            {expired ? <><CircleAlert size={15} aria-hidden="true" /> El código venció. Envía uno nuevo.</>
+              : sent.whatsapp ? <><Check size={15} aria-hidden="true" /> Enviado a <b>{sent.phone}</b> · vence en {mmss(left)}</>
+              : <><Link2 size={15} aria-hidden="true" /> Código listo: está en el <b>link de su cita</b> ({sent.phone}) · vence en {mmss(left)}</>}
+          </p>
+          <label className="sv-field">
+            <span>Código que te dicta el cliente</span>
+            <input ref={inputRef} className={`sv-code ${error ? "bad" : ""}`} inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" maxLength={4}
+              value={code} disabled={expired} placeholder="····" aria-label="Código de 4 dígitos"
+              onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 4)); if (error) setError(""); }} />
+          </label>
+          <div className="sv-row">
+            <button type="button" className="pk-btn small ghost" disabled={sending || resendLeft > 0} onClick={() => void send()}>
+              <RotateCw size={14} aria-hidden="true" /> {resendLeft > 0 ? `Reenviar en ${resendLeft} s` : "Reenviar código"}
+            </button>
+            {linkWa && <button type="button" className="pk-btn small ghost" onClick={() => openWa(linkWa)}><WhatsAppIcon size={14} /> Enviarle su link</button>}
+          </div>
+          {!sent.whatsapp && <p className="pk-hint sv-tip">No salió por WhatsApp automático: pídele que abra el link de su cita (el que recibió al reservar) o envíaselo con «Enviarle su link».</p>}
+        </>
+      )}
+      {error && <p className="pk-error sv-error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 // ——— Marcar realizada con pago ———
 export function CompleteSheet({ booking, post, products, rewardDue, stampsOn, onClose, onDone }: {
   booking: Booking; post: Post; products: Product[]; rewardDue: boolean; stampsOn: boolean; onClose: () => void; onDone: (msg: string) => void;
@@ -39,20 +111,54 @@ export function CompleteSheet({ booking, post, products, rewardDue, stampsOn, on
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Sello verificado
+  const [sent, setSent] = useState<CodeSent | null>(null);
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState("");
+  const codeRef = useRef<HTMLInputElement>(null);
+  const verifiedAlready = editing && Boolean(booking.stampOk);
+  const askCode = stampsOn && Boolean(booking.phone) && !verifiedAlready;
   const active = products.filter((p) => p.active);
   const productsTotal = Object.entries(lines).reduce((a, [id, qty]) => a + (active.find((p) => p.id === Number(id))?.price ?? 0) * qty, 0);
   const deposit = booking.depositStatus === "paid" ? booking.depositAmount ?? 0 : 0;
   const amount = digits(charged);
   const total = amount + tip + productsTotal;
   const setQty = (id: number, d: number) => setLines((l) => { const n = Math.max(0, (l[id] ?? 0) + d); const next = { ...l }; if (n) next[id] = n; else delete next[id]; return next; });
+  const freeNeedsCode = free && !booking.freeReward && !verifiedAlready;
+  async function save(withCode: boolean) {
+    setBusy(true); setError(""); setCodeError("");
+    try {
+      const r = await post<{ stampVerified?: boolean; stamps?: { count: number; every: number; due: boolean } | null }>({
+        action: "completeBooking", id: booking.id, method, charged: amount, tip, freeReward: free,
+        products: Object.entries(lines).map(([productId, qty]) => ({ productId: Number(productId), qty })),
+        ...(withCode ? { stampCode: code } : {}),
+      });
+      const paid = `${price(total)} en ${METHODS.find((m) => m.id === method)?.label.toLowerCase()}`;
+      if (free && !booking.freeReward) onDone("Corte gratis canjeado ✓ · sellos reiniciados");
+      else if (withCode && r.stampVerified) onDone(`Código correcto ✓ · sello sumado${r.stamps ? ` (${r.stamps.count} de ${r.stamps.every})` : ""} · ${paid}`);
+      else if (askCode) onDone(`Realizada sin sello · ${paid}`);
+      else onDone(`Realizada · ${paid}`);
+    } catch (e) {
+      const msg = errText(e, "No se pudo guardar.");
+      if (withCode && /código|intento/i.test(msg)) {
+        setCodeError(msg); setCode("");
+        if (/venció|ya se usó|Envía uno nuevo|se acabaron|Demasiados/i.test(msg)) setSent((s) => (s ? { ...s, expiresAt: new Date(0).toISOString() } : s));
+        else window.setTimeout(() => codeRef.current?.focus(), 50);
+      } else setError(msg);
+    }
+    setBusy(false);
+  }
   return (
     <Sheet title={`${editing ? "Editar pago" : "Marcar realizada"} · ${first(booking.name)}`} onClose={onClose} icon={<Receipt size={18} className="st-accent" aria-hidden="true" />}>
       <p className="pk-hint">{booking.serviceName} · {shortDate(booking.date)} {booking.time} · precio {price(booking.price)}</p>
+      {stampsOn && verifiedAlready && <p className="sv-done"><BadgeCheck size={16} aria-hidden="true" /> Sello verificado con código</p>}
+      {stampsOn && !booking.phone && <p className="sv-nophone"><CircleAlert size={15} aria-hidden="true" /> Sin teléfono: esta visita no suma sello.</p>}
+      {askCode && <StampVerify booking={booking} post={post} sent={sent} setSent={setSent} code={code} setCode={setCode} error={codeError} setError={setCodeError} inputRef={codeRef} />}
       {(rewardDue || booking.freeReward) && stampsOn && (
         <label className={`cj-free ${free ? "on" : ""}`}>
           <input type="checkbox" checked={free} onChange={(e) => { setFree(e.target.checked); setCharged(String(e.target.checked ? 0 : booking.price)); }} />
           <Gift size={18} aria-hidden="true" />
-          <span><b>Este corte es gratis</b><small>Tarjeta de sellos completa: lo paga el local y el barbero recibe su comisión igual.</small></span>
+          <span><b>Este corte es gratis</b><small>{freeNeedsCode ? "Tarjeta completa. Para canjearlo, confirma el código del cliente." : "Tarjeta de sellos completa: lo paga el local y el barbero recibe su comisión igual."}</small></span>
         </label>
       )}
       {deposit > 0 && <p className="cj-deposit"><Wallet size={14} aria-hidden="true" /> Abono pagado online: <b>{price(deposit)}</b> (ya está en la cuenta de Mercado Pago del local)</p>}
@@ -93,14 +199,22 @@ export function CompleteSheet({ booking, post, products, rewardDue, stampsOn, on
         <strong>Total {price(total)}</strong>
       </div>
       {error && <p className="pk-error">{error}</p>}
-      <button type="button" className="pk-btn wide" disabled={busy || !method} onClick={async () => {
-        setBusy(true); setError("");
-        try {
-          await post({ action: "completeBooking", id: booking.id, method, charged: amount, tip, freeReward: free, products: Object.entries(lines).map(([productId, qty]) => ({ productId: Number(productId), qty })) });
-          onDone(free ? "Corte gratis registrado · sellos reiniciados" : `Realizada · ${price(total)} en ${METHODS.find((m) => m.id === method)?.label.toLowerCase()}`);
-        } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
-        setBusy(false);
-      }}>{busy ? "Guardando…" : method ? `Guardar · ${price(total)}` : "Elige cómo pagó"}</button>
+      {askCode ? (
+        <div className="sv-actions">
+          <button type="button" className="pk-btn wide sv-confirm" disabled={busy || !method || !sent || code.length !== 4} onClick={() => void save(true)}>
+            <ShieldCheck size={19} aria-hidden="true" />
+            {busy ? "Confirmando…" : !method ? "Elige cómo pagó" : !sent ? "Primero envía el código" : code.length !== 4 ? "Escribe el código" : `Confirmar · ${price(total)}`}
+          </button>
+          <button type="button" className="pk-btn wide ghost sv-skip" disabled={busy || !method || freeNeedsCode} onClick={() => void save(false)}>
+            {editing ? "Guardar sin verificar" : "Marcar sin sello (no coincide / sin teléfono)"}
+          </button>
+          {freeNeedsCode && <p className="pk-hint sv-tip">El corte gratis solo se canjea con el código correcto.</p>}
+        </div>
+      ) : (
+        <button type="button" className="pk-btn wide" disabled={busy || !method} onClick={() => void save(false)}>
+          {busy ? "Guardando…" : method ? `${stampsOn && !booking.phone && !editing ? "Guardar sin sello" : "Guardar"} · ${price(total)}` : "Elige cómo pagó"}
+        </button>
+      )}
     </Sheet>
   );
 }

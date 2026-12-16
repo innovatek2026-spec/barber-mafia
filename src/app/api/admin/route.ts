@@ -21,7 +21,8 @@ import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
 import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
 import { clientList, clientsCsv } from "@/lib/clients";
-import { after } from "next/server";
+import { after, NextResponse } from "next/server";
+import { sendStampCode, StampCodeError } from "@/lib/stamp-code";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +67,10 @@ export async function POST(request: Request) {
   if (!body) return fail("Solicitud no válida.");
   const result = await run(ctx.shop, body, request);
   if (typeof result === "string") return fail(result);
-  if (result && typeof result.failStatus === "number") return fail(String(result.error), result.failStatus);
+  if (result && typeof result.failStatus === "number") {
+    if (typeof result.retryIn === "number" && result.retryIn > 0) return NextResponse.json({ error: String(result.error), retryIn: result.retryIn }, { status: result.failStatus, headers: { "Cache-Control": "no-store" } });
+    return fail(String(result.error), result.failStatus);
+  }
   return ok(result ?? { ok: true });
 }
 
@@ -250,6 +254,10 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       if (typeof r !== "string") after(() => syncWalletForBooking(shopId, id).then(() => undefined));
       return r;
     }
+    // ——— Sello verificado: random code to the booker's WhatsApp (and their /cita link) ———
+    case "sendStampCode":
+      try { return await sendStampCode(shop, idOf(body.id), { role: "owner", id: null }); }
+      catch (error) { if (error instanceof StampCodeError) return { failStatus: error.status, error: error.message, retryIn: error.retryIn }; throw error; }
     case "cashReport":
       return cashReport(shopId, body.period, body.date);
     case "setCommission":

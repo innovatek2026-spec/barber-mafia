@@ -79,8 +79,9 @@ export const bookingFrom = (r: Row): Booking => ({
   productsTotal: Number(r.products_total) || 0,
   depositAmount: Number(r.deposit_amount) || 0, depositStatus: r.deposit_status ? str(r.deposit_status) : "none", holdUntil: r.hold_until instanceof Date ? r.hold_until.toISOString() : r.hold_until ? str(r.hold_until) : null,
   rsvpToken: r.rsvp_token ? str(r.rsvp_token) : undefined, rsvp: r.rsvp === "voy" || r.rsvp === "cancelo" ? r.rsvp : null,
+  stampOk: Boolean(r.stamp_ok), stampCheck: r.stamp_check ? (str(r.stamp_check) as Booking["stampCheck"]) : null,
 });
-export const BOOKING_COLS = "id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at, barber_confirmed_at, confirm_channel, source, reminded_at, pay_method, charged, tip, free_reward, deposit_amount, deposit_status, hold_until, rsvp_token, rsvp, (select coalesce(sum(x.total), 0) from bm_sales x where x.booking_id = bm_bookings.id and x.shop_id = bm_bookings.shop_id)::int as products_total";
+export const BOOKING_COLS = "id, shop_id, barber_id, service_id, barber_name, service_name, price, duration, to_char(day,'YYYY-MM-DD') as day, start_min, end_min, client_name, client_phone, client_email, status, created_at, code, wa_confirmed_at, barber_confirmed_at, confirm_channel, source, reminded_at, pay_method, charged, tip, free_reward, deposit_amount, deposit_status, hold_until, rsvp_token, rsvp, stamp_ok, stamp_check, (select coalesce(sum(x.total), 0) from bm_sales x where x.booking_id = bm_bookings.id and x.shop_id = bm_bookings.shop_id)::int as products_total";
 export async function getBookings(shopId: number, from: string, to: string, barberId?: number): Promise<Booking[]> {
   const params: unknown[] = [from, to, shopId];
   let where = "day between $1 and $2 and shop_id = $3";

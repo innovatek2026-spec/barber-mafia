@@ -311,3 +311,11 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .ct-foot{display:grid;gap:10px;margin-top:18px;justify-items:center}
 .mf-row-deposit dd{color:var(--mf-accent);font-weight:800}.mf-row-deposit small{color:var(--mf-soft);font-weight:500}.mf-mycita{margin:6px auto 0}
 .ct-pay{width:100%;margin:0 0 14px}
+
+/* Sello verificado: the code on the client's /cita page */
+.ct-code{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;border-radius:18px;padding:16px 14px 14px;margin:0 0 14px;background:rgba(37,211,102,.1);border:1.5px solid rgba(37,211,102,.55)}
+.ct-code-k{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+.ct-code strong{display:flex;gap:8px}
+.ct-code strong i{font-style:normal;font-size:38px;font-weight:800;line-height:1;width:52px;padding:10px 0;border-radius:12px;background:rgba(255,255,255,.08);font-variant-numeric:tabular-nums}
+.ct-code-h{font-size:14px}
+.ct-code small{font-size:12px;opacity:.7}

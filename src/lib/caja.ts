@@ -3,6 +3,7 @@
 import type { PoolClient } from "pg";
 import { getBarber } from "./data";
 import { q, tx } from "./db";
+import { checkStampCode, consumeStampCode, StampCodeError } from "./stamp-code";
 import { int, text, toMobile } from "./http";
 import { addDays, isDate, todayInChile } from "./time";
 import type { PayMethod, Product } from "./types";
@@ -108,10 +109,10 @@ export async function looseSale(shopId: number, body: Record<string, unknown>) {
 
 // ——— Tarjeta de sellos ———
 const ts = "(day + make_interval(mins => start_min))";
-/** Stamps of one client (phone "+569…"): realizadas since the last free one. */
+/** Stamps of one client (phone "+569…"): verified realizadas (stamp_ok) since the last free one. */
 export async function stampState(shopId: number, every: number, phone: string, excludeId = 0, client?: Client) {
   if (!(every > 0) || !phone) return null;
-  const sql = `select count(*)::int n from bm_bookings b where shop_id = $1 and client_phone = $2 and status = 'realizada' and not free_reward and id <> $3
+  const sql = `select count(*)::int n from bm_bookings b where shop_id = $1 and client_phone = $2 and status = 'realizada' and stamp_ok and not free_reward and id <> $3
       and ${ts} > coalesce((select max(f.day + make_interval(mins => f.start_min)) from bm_bookings f where f.shop_id = $1 and f.client_phone = $2 and f.free_reward and f.status = 'realizada' and f.id <> $3), '-infinity'::timestamp)`;
   const rows = client ? (await client.query(sql, [shopId, phone, excludeId])).rows : await q(sql, [shopId, phone, excludeId]);
   const count = Number(rows[0]?.n) || 0;
@@ -122,7 +123,7 @@ export async function stampState(shopId: number, every: number, phone: string, e
 export async function rewardPhones(shopId: number, every: number) {
   if (!(every > 0)) return [];
   const rows = await q<{ client_phone: string }>(
-    `select b.client_phone from bm_bookings b where b.shop_id = $1 and b.client_phone <> '' and b.status = 'realizada' and not b.free_reward
+    `select b.client_phone from bm_bookings b where b.shop_id = $1 and b.client_phone <> '' and b.status = 'realizada' and b.stamp_ok and not b.free_reward
        and (b.day + make_interval(mins => b.start_min)) > coalesce((select max(f.day + make_interval(mins => f.start_min)) from bm_bookings f where f.shop_id = b.shop_id and f.client_phone = b.client_phone and f.free_reward and f.status = 'realizada'), '-infinity'::timestamp)
      group by b.client_phone having count(*) >= $2 limit 500`, [shopId, every]);
   return rows.map((r) => String(r.client_phone));
@@ -147,31 +148,48 @@ export async function completeBooking(shop: { id: number; stampsEvery: number },
   if (typeof lines === "string") return lines;
   const tip = body.tip === undefined || body.tip === "" || body.tip === null ? 0 : int(body.tip);
   if (!(tip >= 0 && tip <= 1_000_000)) return "Revisa la propina.";
+  // Sello verificado: the code the client dictated (one attempt, counted even if the Realizada is not saved).
+  let codeId = 0;
+  if (body.stampCode !== undefined && body.stampCode !== null && body.stampCode !== "" && shop.stampsEvery > 0) {
+    try { codeId = await checkStampCode(shop.id, id, body.stampCode, barberId); }
+    catch (error) { if (error instanceof StampCodeError) return error.message; throw error; }
+  }
   try {
     return await tx(async (client) => {
       const params: unknown[] = [id, shop.id];
       if (barberId !== undefined) params.push(barberId);
       const { rows } = await client.query(
-        `select b.id, b.barber_id, b.price, b.status, b.client_phone, b.free_reward, to_char(b.day,'YYYY-MM-DD') as day, coalesce(br.commission, 50) as commission
+        `select b.id, b.barber_id, b.price, b.status, b.client_phone, b.free_reward, b.stamp_ok, b.stamp_check, to_char(b.day,'YYYY-MM-DD') as day, coalesce(br.commission, 50) as commission
            from bm_bookings b left join bm_barbers br on br.id = b.barber_id and br.shop_id = b.shop_id
           where b.id = $1 and b.shop_id = $2 ${barberId !== undefined ? "and b.barber_id = $3" : ""} for update of b`, params);
       const booking = rows[0];
       if (!booking) throw new Refused("No encontramos esa reserva.");
       if (!["confirmada", "realizada"].includes(String(booking.status))) throw new Refused("Esa reserva no está activa.");
+      const stampsApply = shop.stampsEvery > 0 && Boolean(booking.client_phone);
+      const wasVerified = booking.status === "realizada" && Boolean(booking.stamp_ok);
+      const verified = codeId > 0 && stampsApply ? await consumeStampCode(client, codeId, id) : false;
+      if (codeId > 0 && stampsApply && !verified) throw new Refused("Ese código ya se usó. Envía uno nuevo.");
       let free = body.freeReward === true;
       if (free && !booking.free_reward) {
+        // Redeeming the free cut needs the same proof as a stamp: the code (or a visit already verified).
+        if (!verified && !wasVerified) throw new Refused("Para canjear el corte gratis, confirma primero el código que le llegó al cliente.");
         const stamps = await stampState(shop.id, shop.stampsEvery, String(booking.client_phone), id, client);
         if (!stamps?.due) throw new Refused("Este cliente todavía no tiene un corte gratis.");
       }
       if (!shop.stampsEvery && !booking.free_reward) free = false;
       const charged = body.charged === undefined || body.charged === "" || body.charged === null ? (free ? 0 : Number(booking.price)) : int(body.charged);
       if (!(charged >= 0 && charged <= MAX_MONEY)) throw new Refused("Revisa el monto cobrado.");
+      // Only a verified visit counts as a stamp. Re-recording a payment keeps what the visit already had.
+      const stampOk = verified || wasVerified;
+      const stampCheck = verified ? "codigo" : booking.status === "realizada" && booking.stamp_check ? String(booking.stamp_check) : stampsApply ? "sin_sello" : null;
       await undoSales(client, shop.id, id);
       const productsTotal = await addSales(client, shop.id, lines, { bookingId: id, barberId: Number(booking.barber_id), method, day: String(booking.day) });
       await client.query(
-        `update bm_bookings set status = 'realizada', pay_method = $1, charged = $2, tip = $3, free_reward = $4, commission_pct = coalesce(commission_pct, $5), done_at = coalesce(done_at, now())
-          where id = $6 and shop_id = $7`, [method, charged, tip, free, Number(booking.commission), id, shop.id]);
-      return { ok: true, charged, tip, productsTotal, total: charged + tip + productsTotal };
+        `update bm_bookings set status = 'realizada', pay_method = $1, charged = $2, tip = $3, free_reward = $4, commission_pct = coalesce(commission_pct, $5), done_at = coalesce(done_at, now()),
+                stamp_ok = $8, stamp_check = $9, stamp_verified_at = case when $10 then now() else stamp_verified_at end
+          where id = $6 and shop_id = $7`, [method, charged, tip, free, Number(booking.commission), id, shop.id, stampOk, stampCheck, verified]);
+      const stamps = stampsApply ? await stampState(shop.id, shop.stampsEvery, String(booking.client_phone), 0, client) : null;
+      return { ok: true, charged, tip, productsTotal, total: charged + tip + productsTotal, stampVerified: stampOk, stampCheck, stamps };
     });
   } catch (error) {
     if (error instanceof Refused) return error.message;
@@ -182,7 +200,8 @@ export async function completeBooking(shop: { id: number; stampsEvery: number },
 /** A booking leaves "Realizada" (Reactivar/Cancelar): payment, commission and sales are undone (stock back). */
 export async function clearCompletion(client: Client, shopId: number, id: number) {
   await undoSales(client, shopId, id);
-  await client.query("update bm_bookings set pay_method = null, charged = null, tip = 0, free_reward = false, commission_pct = null, done_at = null where id = $1 and shop_id = $2", [id, shopId]);
+  // The stamp goes too: a visit marked Realizada again needs a new code (stamps done before v7 included).
+  await client.query("update bm_bookings set pay_method = null, charged = null, tip = 0, free_reward = false, commission_pct = null, done_at = null, stamp_ok = false, stamp_check = null, stamp_verified_at = null where id = $1 and shop_id = $2", [id, shopId]);
 }
 
 export async function setCommission(shopId: number, barberId: number, pct: unknown) {

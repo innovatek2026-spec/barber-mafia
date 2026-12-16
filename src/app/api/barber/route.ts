@@ -9,7 +9,8 @@ import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice
 import { isSuspended } from "@/lib/shop";
 import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered } from "@/lib/wallet";
 import { clientList } from "@/lib/clients";
-import { after } from "next/server";
+import { after, NextResponse } from "next/server";
+import { sendStampCode, StampCodeError } from "@/lib/stamp-code";
 import { completeBooking, earningsData, listProducts, lostClients, markInvited, rewardPhones } from "@/lib/caja";
 import { expireHolds } from "@/lib/deposit";
 import { clientProfile, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
@@ -129,6 +130,13 @@ export async function POST(request: Request) {
       if (typeof result !== "string") after(() => syncWalletForBooking(shop.id, id).then(() => undefined));
       return typeof result === "string" ? fail(result) : ok(result);
     }
+    // ——— Sello verificado: random code to the booker's WhatsApp (and their /cita link) ———
+    case "sendStampCode":
+      try { return ok(await sendStampCode(shop, idOf(body.id), { role: "barber", id: barber.id }, barber.id)); }
+      catch (e) {
+        if (!(e instanceof StampCodeError)) throw e;
+        return NextResponse.json({ error: e.message, ...(e.retryIn ? { retryIn: e.retryIn } : {}) }, { status: e.status, headers: { "Cache-Control": "no-store" } });
+      }
     case "lostClients":
       return ok(await lostClients(shop.id, body.days, barber.id));
     case "markInvited":

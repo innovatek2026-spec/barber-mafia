@@ -12,6 +12,8 @@ type Cita = {
   id: number; shop: { name: string; slug: string; whatsapp: string; address: string }; barber: string; service: string; price: number;
   date: string; time: string; endTime: string; firstName: string; status: string; rsvp: string | null; code: string;
   deposit: { amount: number; status: string; holdUntil: string | null }; freeReward: boolean; stamps: StampInfo; over: boolean; wallet?: boolean;
+  /** Sello verificado: the code the barber sent, while it is usable. */
+  stampCode?: { code: string; expiresAt: string } | null;
 };
 
 const DAY_WORDS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -36,6 +38,24 @@ export default function CitaView({ token, initial, failed }: { token: string; in
     const t = window.setInterval(() => void reload(true), 6000);
     return () => window.clearInterval(t);
   }, [waiting, reload]);
+  // Sello verificado: on the day of the appointment the page looks for the barber's code every few seconds
+  // (only while it is on screen), so the client sees it as soon as the barber taps "Enviar código".
+  const chileToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
+  const watchCode = Boolean(cita.stamps) && (cita.status === "confirmada" || cita.status === "realizada") && cita.date === chileToday;
+  useEffect(() => {
+    if (!watchCode) return;
+    const tick = () => { if (document.visibilityState === "visible") void reload(); };
+    const t = window.setInterval(tick, 5000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+  }, [watchCode, reload]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!cita.stampCode) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [cita.stampCode]);
+  const codeLeft = cita.stampCode ? Math.max(0, Math.floor((Date.parse(cita.stampCode.expiresAt) - now) / 1000)) : 0;
   async function answer(value: "voy" | "cancelar") {
     setBusy(true); setError("");
     try {
@@ -58,6 +78,14 @@ export default function CitaView({ token, initial, failed }: { token: string; in
         <p className="ct-kicker">{cita.over ? "TU CITA" : cancelled ? "CITA CANCELADA" : waiting ? "FALTA EL ABONO" : "TU PRÓXIMA CITA"}</p>
         <h1 className="mf-display ct-title">{cita.firstName ? `HOLA, ${cita.firstName.toLocaleUpperCase("es-CL")}` : "TU CITA"}</h1>
 
+        {cita.stampCode && codeLeft > 0 && (
+          <div className="ct-code" role="status" aria-live="polite">
+            <span className="ct-code-k">Tu código para sumar el sello</span>
+            <strong aria-label={`Código ${cita.stampCode.code.split("").join(" ")}`}>{cita.stampCode.code.split("").map((d, i) => <i key={i}>{d}</i>)}</strong>
+            <span className="ct-code-h">Díctaselo a tu barbero · vence en {Math.floor(codeLeft / 60)}:{String(codeLeft % 60).padStart(2, "0")}</span>
+            <small>Si no estás en la barbería ahora, no lo compartas con nadie.</small>
+          </div>
+        )}
         {waiting && (
           <div className="ct-banner warn" role="status">
             <Clock3 size={18} aria-hidden="true" />

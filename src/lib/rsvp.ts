@@ -7,6 +7,7 @@ import { sendBarberPush, pushDay } from "./push";
 import { getShop } from "./shop";
 import { nowInChile, toTime } from "./time";
 import { walletOffered } from "./wallet";
+import { activeStampCode } from "./stamp-code";
 
 export const isRsvpToken = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
 
@@ -39,6 +40,8 @@ export async function citaByToken(token: string, checkPayment = false) {
   row = (await rowOf(token))!;
   const shop = (await getShop(shopId))!;
   const stamps = row.client_phone ? await stampState(shopId, shop.stampsEvery, String(row.client_phone)).catch(() => null) : null;
+  // Sello verificado: the code the barber just sent (this link only reached the person who booked).
+  const stampCode = stamps && ["confirmada", "realizada"].includes(String(row.status)) ? await activeStampCode(shopId, Number(row.id)).catch(() => null) : null;
   return {
     id: Number(row.id),
     shop: { name: shop.shopName, slug: shop.slug, whatsapp: shop.whatsapp, address: [shop.address, shop.city].filter(Boolean).join(", ") },
@@ -48,7 +51,7 @@ export async function citaByToken(token: string, checkPayment = false) {
     status: String(row.status), rsvp: row.rsvp ? String(row.rsvp) : null, code: String(row.code),
     deposit: { amount: Number(row.deposit_amount) || 0, status: String(row.deposit_status ?? "none"), holdUntil: row.hold_until ? new Date(String(row.hold_until)).toISOString() : null },
     freeReward: Boolean(row.free_reward),
-    stamps, over: isOver(row),
+    stamps, over: isOver(row), stampCode,
     /** "Guardar en Google Wallet" (shop has stamps on, Wallet configured, the booking has a phone). */
     wallet: Boolean(stamps) && walletOffered(shop),
   };

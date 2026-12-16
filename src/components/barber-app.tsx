@@ -8,8 +8,9 @@ import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken,
 import type { Barber, Block, Booking, Schedule } from "@/lib/types";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
+import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
 
-type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean };
+type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[] };
 
 /** Messages to the Android app around the portal (the frame's parent). Only app origins receive them. */
 const APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"];
@@ -34,6 +35,34 @@ function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<"login" | "forgot" | "reset">("login");
+  const [code, setCode] = useState("");
+  const [hint, setHint] = useState("");
+  const run = async (work: () => Promise<unknown>) => { setBusy(true); setError(""); try { await work(); } catch (err) { setError(err instanceof Error ? err.message : "Algo falló."); } setBusy(false); };
+  if (step !== "login") return (
+    <main className="pk pk-login">
+      <form className="pk-card" onSubmit={(e) => {
+        e.preventDefault();
+        if (step === "forgot") void run(async () => { const r = await api<{ emailHint: string }>("/api/barber/auth", { action: "forgot", email }); setHint(r.emailHint); setCode(""); setPassword(""); setStep("reset"); });
+        else void run(async () => { const r = await api<{ token?: string }>("/api/barber/auth", { action: "reset", email, code, password, app: appMode() }); if (r.token) storeAppToken(r.token); onDone(); });
+      }}>
+        <p className="pk-kicker">APP DEL BARBERO</p>
+        <h1 className="pk-title">NUEVA CONTRASEÑA</h1>
+        {step === "forgot" ? (<>
+          <p className="pk-hint">Escribe el correo con el que entras a la app. Te enviamos un código para crear una contraseña nueva.</p>
+          <label>Correo<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
+          <button className="pk-btn wide" disabled={busy}>{busy ? "Enviando…" : "Enviarme el código"}</button>
+        </>) : (<>
+          <p className="pk-hint">Si <b>{hint || email}</b> tiene acceso, te llegó un código (revisa spam). Vence en 10 minutos.</p>
+          <label>Código<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus className="pk-code" /></label>
+          <label>Nueva contraseña<input type="password" autoComplete="new-password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mínimo 6 caracteres" required /></label>
+          <button className="pk-btn wide" disabled={busy || code.length !== 6 || password.length < 6}>Guardar y entrar</button>
+        </>)}
+        {error && <p className="pk-error">{error}</p>}
+        <button type="button" className="pk-link" onClick={() => { setStep("login"); setError(""); }}>← Volver a entrar</button>
+      </form>
+    </main>
+  );
   return (
     <main className="pk pk-login">
       <form className="pk-card" onSubmit={async (e) => {
@@ -50,6 +79,7 @@ function Login({ onDone }: { onDone: () => void }) {
         <label>Correo<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
         <button className="pk-btn wide" disabled={busy}>Entrar</button>
+        <button type="button" className="pk-link" onClick={() => { setError(""); setStep("forgot"); }}>¿Olvidaste tu contraseña?</button>
         <p className="pk-hint">Tu acceso lo crea el dueño de la barbería en su panel (Barberos › Acceso del barbero).</p>
         {error && <p className="pk-error">{error}</p>}
         {appMode() ? <button type="button" className="pk-link" onClick={() => tellApp({ type: "openSettings" })}>Ajustes de la app</button> : <Link href="/" className="pk-back">← Volver</Link>}
@@ -58,7 +88,7 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Tab = "agenda" | "lista" | "horario" | "perfil";
+type Tab = "agenda" | "lista" | "ganancias" | "horario" | "perfil";
 
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -89,6 +119,8 @@ function Portal({ onLogout }: { onLogout: () => void }) {
     return () => { document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("focus", onVisible); window.removeEventListener("message", onMessage); };
   }, [refresh]);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [sheet, setSheet] = useState<StaffSheet | null>(null);
+  const post = useCallback<Post>((body) => api("/api/barber", body), []);
   const say = (t: string) => { setToast(t); window.setTimeout(() => setToast(""), 3200); };
   const act = async (body: Record<string, unknown>, done: string) => { const r = await api<Record<string, unknown>>("/api/barber", body); say(done); await refresh(); return r; };
   const safe = (body: Record<string, unknown>, done: string) => { act(body, done).catch((e) => say(e instanceof Error ? e.message : "Algo falló.")); };
@@ -116,16 +148,20 @@ function Portal({ onLogout }: { onLogout: () => void }) {
       <nav className="pk-tabs">
         <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => setTab("agenda")}>Agenda</button>
         <button type="button" className={tab === "lista" ? "active" : ""} onClick={() => setTab("lista")}>Lista{pending ? ` (${pending})` : ""}</button>
+        <button type="button" className={tab === "ganancias" ? "active" : ""} onClick={() => setTab("ganancias")}>Ganancias</button>
         <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Horario</button>
         <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Perfil</button>
       </nav>
-      {tab === "agenda" && (
-        <Agenda bookings={data.bookings} blocks={data.blocks} today={data.today} columns={[{ id: data.barber.id, name: data.barber.name, schedule: data.barber.schedule }]} onOpen={(b) => setOpenId(b.id)} />
-      )}
+      {tab === "agenda" && (<>
+        <Reminders bookings={data.bookings} today={data.today} address={data.address} post={post} showBarber={false} onSent={() => void refresh()} />
+        <Agenda bookings={data.bookings} blocks={data.blocks} today={data.today} columns={[{ id: data.barber.id, name: data.barber.name, schedule: data.barber.schedule }]} onOpen={(b) => setOpenId(b.id)}
+          onSlot={data.suspended ? undefined : (barberId, date, time) => setSheet({ kind: "slot", barberId, date, time })} ghost={sheet?.kind === "slot" ? sheet : null} />
+      </>)}
+      {tab === "ganancias" && <EarningsView post={post} owner={false} stamp={data.bookings.length + data.bookings.filter((b) => b.status === "realizada").length} />}
       {tab === "lista" && (
         <section className="pk-section">
           <div className="pk-stats"><div><strong>{active.filter((b) => b.date === data.today).length}</strong><small>Hoy</small></div><div><strong>{pending}</strong><small>Por confirmar</small></div><div><strong>{active.filter((b) => b.status === "confirmada").length}</strong><small>Por venir</small></div></div>
-          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} onStatus={onStatus} />
+          <BookingList bookings={active} showBarber={false} address={data.address} empty="No tienes reservas por venir." onConfirm={confirmOne} onStatus={onStatus} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />
         </section>
       )}
       {tab === "horario" && (
@@ -142,7 +178,11 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         </section>
       )}
       {tab === "perfil" && <Profile data={data} act={act} say={say} />}
-      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} onConfirm={confirmOne} onStatus={onStatus} />}
+      {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} onConfirm={confirmOne} onStatus={onStatus}
+        onMove={data.suspended ? undefined : (b) => { setOpenId(null); setSheet({ kind: "move", bookingId: b.id }); }}
+        onClient={(b) => { setOpenId(null); setSheet({ kind: "client", phone: b.phone, name: b.name }); }} />}
+      <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services ?? []} bookings={data.bookings} today={data.today} address={data.address}
+        after={(msg) => { say(msg); void refresh(); }} say={say} />
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );

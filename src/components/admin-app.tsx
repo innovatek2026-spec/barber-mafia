@@ -10,12 +10,13 @@ import { LegalLinks } from "./legal";
 import type { Barber, Block, Booking, Schedule, Service, Settings } from "@/lib/types";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
+import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
-type Tab = "agenda" | "reservas" | "barberos" | "servicios" | "barberia" | "plan";
-const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
+type Tab = "agenda" | "reservas" | "ganancias" | "barberos" | "servicios" | "barberia" | "plan";
+const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", ganancias: "Ganancias", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
 
 export default function AdminApp({ signup = false }: { signup?: boolean }) {
   const [auth, setAuth] = useState<Auth | null>(null);
@@ -68,7 +69,8 @@ function Signup({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }
 
 function Login({ auth, onDone, onSignup }: { auth: Auth; onDone: () => void; onSignup: () => void }) {
   const [email, setEmail] = useState("");
-  const [step, setStep] = useState<"email" | "password" | "code">("email");
+  const [step, setStep] = useState<"email" | "password" | "code" | "forgot" | "reset">(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("olvide") ? "forgot" : "email"));
+  const [newPassword, setNewPassword] = useState("");
   const [info, setInfo] = useState<{ hasPassword: boolean; canCode: boolean; emailHint: string } | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -95,6 +97,7 @@ function Login({ auth, onDone, onSignup }: { auth: Auth; onDone: () => void; onS
           }); }}>
             <label>Correo del dueño<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
             <button className="pk-btn wide" disabled={busy}>{busy ? "Buscando…" : "Continuar"}</button>
+            <button type="button" className="pk-link" onClick={() => { setError(""); setStep("forgot"); }}>¿Olvidaste tu contraseña?</button>
           </form>
         )}
         {step === "password" && (
@@ -103,6 +106,23 @@ function Login({ auth, onDone, onSignup }: { auth: Auth; onDone: () => void; onS
             <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus /></label>
             <button className="pk-btn wide" disabled={busy}>Entrar</button>
             {(info?.canCode ?? auth.mailReady) && <button type="button" className="pk-link" disabled={busy} onClick={() => void sendCode()}>Mejor envíame un código por correo</button>}
+            <button type="button" className="pk-link" onClick={() => { setError(""); setStep("forgot"); }}>¿Olvidaste tu contraseña?</button>
+          </form>
+        )}
+        {step === "forgot" && (
+          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ emailHint: string }>("/api/admin/auth", { action: "forgot", email }); setInfo((i) => ({ hasPassword: i?.hasPassword ?? true, canCode: true, emailHint: r.emailHint })); setCode(""); setNewPassword(""); setStep("reset"); }); }}>
+            <p className="pk-hint">Escribe el correo del dueño. Si tiene una barbería, te enviamos un código para crear una contraseña nueva.</p>
+            <label>Correo del dueño<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>
+            <button className="pk-btn wide" disabled={busy}>{busy ? "Enviando…" : "Enviarme el código"}</button>
+          </form>
+        )}
+        {step === "reset" && (
+          <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/admin/auth", { action: "reset", email, code, password: newPassword }); onDone(); }); }}>
+            <p>Si <b>{info?.emailHint || email}</b> tiene una barbería, te llegó un código (revisa spam). Vence en 10 minutos.</p>
+            <label>Código<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus className="pk-code" /></label>
+            <label>Nueva contraseña<input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="mínimo 8 caracteres" required /></label>
+            <button className="pk-btn wide" disabled={busy || code.length !== 6 || newPassword.length < 8}>Guardar y entrar</button>
+            <button type="button" className="pk-link" disabled={busy} onClick={() => void run(async () => { await api("/api/admin/auth", { action: "forgot", email }); })}>Enviar otro código</button>
           </form>
         )}
         {step === "code" && (
@@ -129,6 +149,8 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
   const [toast, setToast] = useState("");
   const [loadError, setLoadError] = useState("");
   const [past, setPast] = useState(false);
+  const [sheet, setSheet] = useState<StaffSheet | null>(null);
+  const post = useCallback<Post>((body) => api("/api/admin", body), []);
   const toastTimer = useRef<number>(0);
   const first = useRef(true);
   const refresh = useCallback(async () => {
@@ -174,20 +196,53 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       ) : !b.exempt && b.status === "trial" ? (
         <div className="pk-banner">Prueba gratis: te {b.trialDaysLeft === 1 ? "queda 1 día" : `quedan ${b.trialDaysLeft} días`}. <button type="button" className="pk-link" onClick={() => setTab("plan")}>Ver planes</button></div>
       ) : null}
+      {!data.settings.emailVerified && <VerifyEmail data={data} post={post} onDone={() => { say("Correo verificado · tu página ya está publicada"); void refresh(); }} />}
       {(welcome || data.barbers.length === 0) && <Onboarding data={data} link={link} go={setTab} />}
       <nav className="pk-tabs">
-        {(["agenda", "reservas", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
+        {(["agenda", "reservas", "ganancias", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
           <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => { if (t === "agenda") setPast(false); setTab(t); }}>{TAB_LABEL[t]}</button>
         ))}
       </nav>
-      {tab === "agenda" && <AgendaTab data={data} past={past} act={safe} onConfirm={confirmOne} />}
-      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} />}
+      {tab === "agenda" && <AgendaTab data={data} past={past} act={safe} onConfirm={confirmOne} setSheet={setSheet} sheet={sheet} refresh={refresh} />}
+      {tab === "reservas" && <BookingsTab data={data} past={past} setPast={setPast} act={safe} onConfirm={confirmOne} onClient={(b) => setSheet({ kind: "client", phone: b.phone, name: b.name })} />}
+      {tab === "ganancias" && <EarningsView post={post} owner stamp={data.bookings.filter((b) => b.status === "realizada").length} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
       {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}
       {tab === "plan" && <PlanTab data={data} act={act} say={say} />}
+      <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services.filter((s) => s.active)} barbers={data.barbers.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
+        bookings={data.bookings} today={data.today} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} after={(msg) => { say(msg); void refresh(); }} say={say} />
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
+  );
+}
+
+/** New shops: the page is published once the owner types the 6-digit code emailed at sign-up. */
+function VerifyEmail({ data, post, onDone }: { data: Data; post: Post; onDone: () => void }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  return (
+    <section className="pk-card pk-verify" aria-label="Verifica tu correo">
+      <p className="pk-kicker">ÚLTIMO PASO PARA PUBLICAR</p>
+      <strong className="pk-verify-title">Verifica tu correo</strong>
+      <p className="pk-hint">Te enviamos un código de 6 dígitos a <b>{data.settings.ownerEmail}</b> (revisa también spam). Tu página de reservas se publica apenas lo escribas; mientras tanto puedes dejar todo listo: barberos, servicios y horarios.</p>
+      <form className="pk-verify-form" onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError(""); setNote("");
+        try { await post({ action: "verifyEmail", code }); onDone(); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo verificar."); }
+        setBusy(false);
+      }}>
+        <input aria-label="Código de 6 dígitos" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="000000" className="pk-code" />
+        <button className="pk-btn" disabled={busy || code.length !== 6}>{busy ? "…" : "Verificar"}</button>
+      </form>
+      <button type="button" className="pk-link" disabled={busy} onClick={async () => {
+        setError(""); setNote("");
+        try { await post({ action: "sendVerification" }); setNote("Listo: te enviamos un código nuevo."); } catch (err) { setError(err instanceof Error ? err.message : "No se pudo enviar."); }
+      }}>Enviar otro código</button>
+      {note && <p className="pk-hint" role="status">{note}</p>}
+      {error && <p className="pk-error">{error}</p>}
+    </section>
   );
 }
 
@@ -207,7 +262,7 @@ function Onboarding({ data, link, go }: { data: Data; link: string; go: (t: Tab)
   );
 }
 
-function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void }) {
+function BookingsTab({ data, past, setPast, act, onConfirm, onClient }: { data: Data; past: boolean; setPast: (v: boolean) => void; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void; onClient: (b: Booking) => void }) {
   const [view, setView] = useState<"hoy" | "proximas">("hoy");
   const [barber, setBarber] = useState(0);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -232,7 +287,7 @@ function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past
         </select>
         <label className="pk-inline"><input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> Ver canceladas</label>
       </div>
-      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
+      <BookingList bookings={list} showBarber address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} onConfirm={onConfirm} onClient={onClient} empty={past ? "No hay reservas pasadas." : view === "hoy" ? "No hay reservas para hoy." : "No hay reservas por venir."}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
         onDelete={(id) => act({ action: "deleteBooking", id }, "Reserva eliminada")} />
     </section>
@@ -240,7 +295,7 @@ function BookingsTab({ data, past, setPast, act, onConfirm }: { data: Data; past
 }
 
 /** Calendar view of the shop: one column per barber (day), or one barber with a week view. */
-function AgendaTab({ data, past, act, onConfirm }: { data: Data; past: boolean; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void }) {
+function AgendaTab({ data, past, act, onConfirm, sheet, setSheet, refresh }: { data: Data; past: boolean; act: (b: Record<string, unknown>, done?: string) => void; onConfirm: (id: number) => void; sheet: StaffSheet | null; setSheet: (s: StaffSheet | null) => void; refresh: () => Promise<void> }) {
   const [barber, setBarber] = useState(0);
   const [openId, setOpenId] = useState<number | null>(null);
   if (past) return <p className="pk-loading">Cargando…</p>;
@@ -248,8 +303,10 @@ function AgendaTab({ data, past, act, onConfirm }: { data: Data; past: boolean; 
   const shown = data.barbers.filter((b) => (barber ? b.id === barber : b.active || withBookings.has(b.id)));
   const opened = openId === null ? undefined : data.bookings.find((b) => b.id === openId);
   const address = [data.settings.address, data.settings.city].filter(Boolean).join(", ");
+  const suspended = !data.billing.exempt && data.billing.status === "suspended";
   return (
     <section className="pk-section">
+      <Reminders bookings={data.bookings.filter((b) => !barber || b.barberId === barber)} today={data.today} address={address} post={(body) => api("/api/admin", body)} showBarber onSent={() => void refresh()} />
       <div className="pk-filters">
         <select value={barber} onChange={(e) => setBarber(Number(e.target.value))} aria-label="Barbero">
           <option value={0}>Todos los barberos (columnas)</option>
@@ -257,11 +314,14 @@ function AgendaTab({ data, past, act, onConfirm }: { data: Data; past: boolean; 
         </select>
       </div>
       {shown.length === 0 ? <p className="pk-muted pk-empty">Agrega a tus barberos para ver la agenda.</p> : (
-        <Agenda key={barber} bookings={data.bookings} blocks={data.blocks} today={data.today} columns={shown.map((b) => ({ id: b.id, name: b.name, schedule: b.schedule }))} onOpen={(b) => setOpenId(b.id)} />
+        <Agenda key={barber} bookings={data.bookings} blocks={data.blocks} today={data.today} columns={shown.map((b) => ({ id: b.id, name: b.name, schedule: b.schedule }))} onOpen={(b) => setOpenId(b.id)}
+          onSlot={suspended ? undefined : (barberId, date, time) => setSheet({ kind: "slot", barberId, date, time })} ghost={sheet?.kind === "slot" ? sheet : null} />
       )}
       {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={address} showBarber onConfirm={onConfirm}
         onStatus={(id, status) => act({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : status === "realizada" ? "Marcada como realizada" : "Cita reactivada")}
-        onDelete={(id) => { setOpenId(null); act({ action: "deleteBooking", id }, "Reserva eliminada"); }} />}
+        onDelete={(id) => { setOpenId(null); act({ action: "deleteBooking", id }, "Reserva eliminada"); }}
+        onMove={(b) => { setOpenId(null); setSheet({ kind: "move", bookingId: b.id }); }}
+        onClient={(b) => { setOpenId(null); setSheet({ kind: "client", phone: b.phone, name: b.name }); }} />}
     </section>
   );
 }

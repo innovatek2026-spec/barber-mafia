@@ -1,5 +1,5 @@
 import { confirmBooking } from "@/lib/confirm";
-import { cleanSchedule, getBlocks, getBookings } from "@/lib/data";
+import { cleanSchedule, getBlocks, getBookings, getServices } from "@/lib/data";
 import { q } from "@/lib/db";
 import { barberContext } from "@/lib/guard";
 import { fail, ok, text, toChileMobile } from "@/lib/http";
@@ -7,6 +7,7 @@ import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
 import { isSuspended } from "@/lib/shop";
+import { clientProfile, earnings, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
 import { addDays, todayInChile } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +17,15 @@ export async function GET() {
   if (!ctx) return fail("Inicia sesión.", 401);
   const { shop, barber } = ctx;
   const today = todayInChile();
-  const [blocks, bookings, [latest]] = await Promise.all([
+  const [blocks, bookings, [latest], services] = await Promise.all([
     getBlocks(shop.id, today, addDays(today, 400), barber.id),
     // From two weeks back: the agenda shows the past days of the week too.
     getBookings(shop.id, addDays(today, -14), addDays(today, 120), barber.id),
     q<{ id: number }>("select coalesce(max(id), 0)::int id from bm_bookings where shop_id = $1 and barber_id = $2", [shop.id, barber.id]),
+    getServices(shop.id, true),
   ]);
-  return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady() });
+  return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady(),
+    slotStep: shop.slotStep, services: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })) });
 }
 
 export async function POST(request: Request) {
@@ -31,7 +34,8 @@ export async function POST(request: Request) {
   const { shop, barber } = ctx;
   const body = await request.json().catch(() => null);
   if (!body) return fail("Solicitud no válida.");
-  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword"];
+  // Read-only tools keep working while the shop is suspended.
+  const free = ["logout", "registerDevice", "unregisterDevice", "setPassword", "slots", "clientProfile", "earnings"];
   if (isSuspended(shop) && !free.includes(String(body.action))) return fail("La barbería tiene el plan suspendido. Avísale al dueño.", 403);
   let error: string | null = null;
   switch (body.action) {
@@ -67,6 +71,32 @@ export async function POST(request: Request) {
       if (typeof result === "string") return fail(result);
       return ok({ ok: true, ...result });
     }
+    // ——— Agenda tools ———
+    case "manualBooking": {
+      const result = await manualBooking(shop, barber.id, body);
+      if (typeof result === "string") return fail(result);
+      return ok({ ok: true, ...result });
+    }
+    case "slots": {
+      const result = await staffSlots(shop, barber.id, body.date, body.duration, idOf(body.ignoreId) || undefined);
+      return typeof result === "string" ? fail(result) : ok(result);
+    }
+    case "moveBooking": {
+      const result = await moveBooking(shop, idOf(body.id), body, barber.id);
+      return typeof result === "string" ? fail(result) : ok({ ok: true, ...result });
+    }
+    case "markReminded":
+      error = await markReminded(shop.id, idOf(body.id), barber.id);
+      break;
+    case "clientProfile": {
+      const result = await clientProfile(shop.id, body.phone, body.name);
+      return typeof result === "string" ? fail(result, 404) : ok(result);
+    }
+    case "saveClientNote":
+      error = await saveClientNote(shop.id, body.phone, body.name, body.note);
+      break;
+    case "earnings":
+      return ok(await earnings(shop.id, barber.id));
     case "setPassword": {
       const password = text(body.password, 200);
       if (password.length < 6) error = "Usa al menos 6 caracteres.";

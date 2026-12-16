@@ -3,7 +3,7 @@
 // Calendar-style agenda (like a calendar app's day view): hours down the left, bookings as blocks.
 // Used by the barber app (/barbero, first tab) and the owner panel (columns per barber).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Phone, X } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, Phone, UserRound, X } from "lucide-react";
 import type { Block, Booking, Schedule } from "@/lib/types";
 import { BookingList, DAY_NAMES, shortDate } from "./panel-kit";
 
@@ -77,11 +77,15 @@ export type AgendaColumn = { id: number; name: string; schedule: Schedule };
 
 const SLOT_PX = 34; // one 30-minute row
 
-export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWeek = true }: {
+export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWeek = true, onSlot, ghost }: {
   bookings: Booking[]; blocks?: Block[]; today: string;
   /** One column per barber in the day view (the barber app passes just its own barber). */
   columns: AgendaColumn[];
   onOpen: (b: Booking) => void; allowWeek?: boolean;
+  /** Tap on an empty part of a column: that barber, day and time (snapped to 15 minutes). */
+  onSlot?: (barberId: number, date: string, time: string) => void;
+  /** The slot being booked/blocked (drawn as a dashed box while its sheet is open). */
+  ghost?: { barberId: number; date: string; time: string } | null;
 }) {
   const [day, setDay] = useState(today);
   const [mode, setMode] = useState<"dia" | "semana">("dia");
@@ -172,7 +176,13 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
             const closed = !dayHours?.open;
             const dayBlocks = blocks.filter((k) => k.startDate <= c.date && k.endDate >= c.date && (k.barberId === null || k.barberId === c.barberId));
             return (
-              <div key={c.key} className={`ag-col ${c.date === today ? "is-today" : ""}`}>
+              <div key={c.key} className={`ag-col ${c.date === today ? "is-today" : ""} ${onSlot ? "tappable" : ""}`}
+                onClick={onSlot && c.barberId ? (e) => {
+                  if ((e.target as HTMLElement).closest(".ag-ev")) return;
+                  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                  const m = Math.min(range.end - 15, Math.max(range.start, range.start + Math.floor(((y / SLOT_PX) * 30) / 15) * 15));
+                  onSlot(c.barberId, c.date, hhmm(m));
+                } : undefined}>
                 {hours.map((m) => <i key={m} className={`ag-line ${m % 60 ? "half" : ""}`} style={{ top: px(m) }} />)}
                 {closed ? <div className="ag-off" style={{ top: 0, height }}><span>Libre</span></div> : (<>
                   {toMin(dayHours.start) > range.start && <div className="ag-off" style={{ top: 0, height: px(toMin(dayHours.start)) }} />}
@@ -189,7 +199,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
                   const l = lane.get(b.id) ?? { lane: 0, of: 1 };
                   const tall = px(e) - px(s);
                   return (
-                    <button key={b.id} type="button" className={`ag-ev st-${st} ${tall < 44 ? "short" : ""}`}
+                    <button key={b.id} type="button" className={`ag-ev st-${st} ${tall < 44 ? "short" : ""} ${b.source === "manual" ? "manual" : ""}`}
                       style={{ top: px(s) + 1, height: tall - 2, left: `calc(${(l.lane / l.of) * 100}% + 2px)`, width: `calc(${100 / l.of}% - 4px)`, ["--c" as string]: clientColor(b) }}
                       onClick={() => onOpen(b)} aria-label={`${b.name}, ${b.serviceName}, ${b.time} a ${b.endTime}, ${STATUS_TEXT[st]}`}>
                       <span className="ag-ev-name">{st === "confirmada" && <b className="ag-ok">✓</b>}{st === "pendiente" && <b className="ag-pend" title="Pendiente" />}{week7 ? firstName(b.name) : multi ? shortName(b.name) : b.name}</span>
@@ -198,6 +208,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
                     </button>
                   );
                 })}
+                {ghost && ghost.barberId === c.barberId && ghost.date === c.date && <div className="ag-ghost" style={{ top: px(toMin(ghost.time)) + 1, height: SLOT_PX - 2 }}><span>{ghost.time}</span></div>}
                 {c.date === today && now >= range.start && now <= range.end && <div className="ag-now" style={{ top: px(now) }}><i /></div>}
               </div>
             );
@@ -205,7 +216,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
         </div>
         {!week7 && !multi && !(byDay.get(day) ?? []).some((b) => b.status !== "cancelada") && <p className="ag-empty">Sin reservas este día.</p>}
       </div>
-      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>Cada cliente, un color</span></div>
+      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>Cada cliente, un color</span>{onSlot && <span className="ag-tip">Toca un espacio libre para agendar o bloquear</span>}</div>
     </div>
   );
 }
@@ -234,13 +245,23 @@ export function BookingSheet({ booking, onClose, children }: { booking: Booking;
 }
 
 /** Convenience: the sheet with the booking list card inside. */
-export function BookingDetail({ booking, onClose, address, showBarber, onConfirm, onStatus, onDelete }: {
+export function BookingDetail({ booking, onClose, address, showBarber, onConfirm, onStatus, onDelete, onMove, onClient }: {
   booking: Booking; onClose: () => void; address: string; showBarber: boolean;
   onConfirm?: (id: number) => void; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void;
+  /** "Cambiar hora" (only for active bookings). */
+  onMove?: (b: Booking) => void;
+  /** Tap on the client's name / "Ficha del cliente". */
+  onClient?: (b: Booking) => void;
 }) {
   return (
     <BookingSheet booking={booking} onClose={onClose}>
-      <BookingList bookings={[booking]} showBarber={showBarber} address={address} empty="" onConfirm={onConfirm} onStatus={onStatus} onDelete={onDelete} />
+      <BookingList bookings={[booking]} showBarber={showBarber} address={address} empty="" onConfirm={onConfirm} onStatus={onStatus} onDelete={onDelete} onClient={onClient} />
+      {(onMove || onClient) && (
+        <div className="ag-tools">
+          {onMove && booking.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onMove(booking)}><CalendarClock size={15} aria-hidden="true" /> Cambiar hora</button>}
+          {onClient && <button type="button" className="pk-btn small ghost" onClick={() => onClient(booking)}><UserRound size={15} aria-hidden="true" /> Ficha del cliente</button>}
+        </div>
+      )}
     </BookingSheet>
   );
 }

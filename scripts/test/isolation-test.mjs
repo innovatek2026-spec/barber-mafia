@@ -7,6 +7,8 @@
 //   BASE=http://127.0.0.1:3100 node scripts/test/isolation-test.mjs
 // Optional:
 //   SUPER_EMAIL / SUPER_PASSWORD  owner login of the exempt demo shop → also tests /super and suspension
+//   MAIL_OUTBOX / CRON_SECRET     (local only) emails written to a file instead of sent (codes for email
+//                                 verification and password resets) and the cron secret → tests those flows
 //   WA_SENT                       (local only) path of the mock Graph API log (scripts/whatsapp-test/mock_graph.py):
 //                                 checks the platform sends NOTHING through the central bot (WA_BOT_ENABLED off)
 import { readFileSync, existsSync } from "node:fs";
@@ -18,6 +20,14 @@ const failures = [];
 function check(name, condition, info = "") {
   if (condition) { passed++; console.log(`  ✓ ${name}`); }
   else { failures.push(name); console.log(`  ✗ ${name}${info ? ` — ${typeof info === "string" ? info : JSON.stringify(info).slice(0, 300)}` : ""}`); }
+}
+
+/** Last 6-digit code emailed to `to` whose subject contains `word` (local MAIL_OUTBOX). */
+function mailCode(to, word) {
+  const file = process.env.MAIL_OUTBOX;
+  if (!file || !existsSync(file)) return "";
+  const mails = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.to.toLowerCase() === to.toLowerCase() && m.subject.includes(word));
+  return mails.length ? (mails[mails.length - 1].subject.match(/\d{6}/) || [""])[0] : "";
 }
 
 class Client {
@@ -63,6 +73,17 @@ async function setupShop(tag) {
   const signup = await owner.post("/api/admin/auth", { ...base, whatsapp: shopPhone });
   check(`${tag}: sign-up creates the shop`, signup.status === 200 && signup.data?.slug, signup.data);
   const slug = signup.data?.slug;
+  if (process.env.MAIL_OUTBOX) {
+    check(`${tag}: sign-up asks to verify the email (code sent)`, signup.data?.verify === true && signup.data?.verifySent === true, signup.data);
+    const hidden = await new Client("anon").get(`/${slug}`);
+    check(`${tag}: unverified shop page is not published yet`, hidden.status === 200 && String(hidden.data).includes("todavía no está publicada"), hidden.status);
+    const pre = await owner.get("/api/admin");
+    check(`${tag}: panel says email not verified`, pre.data?.settings?.emailVerified === false, pre.data?.settings?.emailVerified);
+    const wrong = await owner.post("/api/admin", { action: "verifyEmail", code: "000000" === mailCode(email, "verificar") ? "111111" : "000000" });
+    check(`${tag}: wrong verification code refused`, wrong.status === 401, wrong.data);
+    const ok = await owner.post("/api/admin", { action: "verifyEmail", code: mailCode(email, "verificar") });
+    check(`${tag}: emailed code verifies the email`, ok.status === 200 && ok.data?.verified === true, ok.data);
+  }
   let admin = await owner.get("/api/admin");
   const shopWa = tag === "A" ? "+56987654321" : "+56911112222";
   check(`${tag}: shop WhatsApp saved normalized (${shopWa})`, admin.data?.settings?.whatsapp === shopWa, admin.data?.settings?.whatsapp);
@@ -254,6 +275,8 @@ async function main() {
     check("central bot webhook is off (404)", r.status === 404, r.status);
   }
 
+  await toolsAndSecurity(A, B, anon);
+
   console.log("— billing");
   {
     // MP_TEST_PAYER: a real Mercado Pago Chile account email (the pending checkout is cancelled when the test shop is deleted).
@@ -306,6 +329,152 @@ async function main() {
 
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) { console.log("Failed:\n - " + failures.join("\n - ")); process.exit(1); }
+}
+
+// ——— Agenda tools (walk-ins, blocks, move, reminders, client card, earnings) and security (lockout, resets) ———
+async function toolsAndSecurity(A, B, anon) {
+  console.log("— agenda tools");
+  const bar = (r) => r.data?.bookings ?? [];
+  let me = await A.appClient.get("/api/barber");
+  check("barber app gets the shop's services (for walk-ins)", Array.isArray(me.data?.services) && me.data.services.some((s) => s.id === A.service.id), me.data?.services);
+  const d3 = chileDate(3);
+  let r = await A.appClient.post("/api/barber", { action: "manualBooking", date: d3, time: "11:00", serviceId: A.service.id, name: "Walk In Sin Fono", phone: "" });
+  check("barber adds a walk-in by hand (no phone)", r.status === 200 && r.data?.id, r.data);
+  const walkId = r.data?.id;
+  me = await A.appClient.get("/api/barber");
+  const walk = bar(me).find((b) => b.id === walkId);
+  check("walk-in shows in the agenda as manual and already confirmed", walk && walk.source === "manual" && walk.barberConfirmed === true && walk.phone === "", walk);
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: d3, time: "11:15", serviceId: A.service.id, name: "Choque", phone: "" });
+  check("manual booking over another booking is refused", r.status === 400 && /cruza/.test(r.data?.error || ""), r.data);
+  r = await A.appClient.post("/api/barber", { action: "addBlock", startDate: d3, endDate: d3, startTime: "15:00", endTime: "16:00", reason: "Almuerzo" });
+  check("barber blocks a slot (lunch)", r.status === 200, r.data);
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: d3, time: "15:30", serviceId: A.service.id, name: "En almuerzo", phone: "" });
+  check("manual booking inside a block is refused", r.status === 400 && /bloqueado/.test(r.data?.error || ""), r.data);
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: chileDate(20), time: "12:00", serviceId: A.service.id, name: "En vacaciones", phone: "" });
+  check("manual booking on a blocked day is refused", r.status === 400 && /bloqueado/.test(r.data?.error || ""), r.data);
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: d3, time: "12:00", serviceId: A.service.id, name: "Mal fono", phone: "123" });
+  check("manual booking with a bad phone is refused", r.status === 400, r.data);
+  r = await A.owner.post("/api/admin", { action: "manualBooking", barberId: B.barber.id, date: d3, time: "12:00", serviceId: A.service.id, name: "Ajeno", phone: "" });
+  check("owner cannot add a booking to another shop's barber", r.status === 400, r.data);
+  r = await A.owner.post("/api/admin", { action: "manualBooking", barberId: A.barber.id, date: d3, time: "12:00", serviceId: B.service.id, name: "Servicio ajeno", phone: "" });
+  check("owner cannot use another shop's service", r.status === 400, r.data);
+  r = await A.owner.post("/api/admin", { action: "manualBooking", barberId: A.barber.id, date: d3, time: "17:00", serviceId: A.service.id, duration: 45, name: "Por columna", phone: "+56 9 5555 4444" });
+  check("owner adds a booking by hand in a barber's column (custom duration)", r.status === 200, r.data);
+  let slots = await A.appClient.post("/api/barber", { action: "slots", date: d3, duration: 30 });
+  check("slots skip bookings and blocks", slots.status === 200 && !slots.data.times.includes("11:00") && !slots.data.times.includes("15:00") && !slots.data.times.includes("15:30") && slots.data.times.includes("12:00"), slots.data);
+  r = await B.owner.post("/api/admin", { action: "slots", barberId: A.barber.id, date: d3, duration: 30 });
+  check("owner cannot read another shop's barber slots", r.status === 400, r.data);
+
+  console.log("— move booking");
+  const d4 = chileDate(4);
+  slots = await A.appClient.post("/api/barber", { action: "slots", date: d4, duration: A.service.duration, ignoreId: A.booking.id });
+  const newTime = slots.data?.times?.[2];
+  r = await A.appClient.post("/api/barber", { action: "moveBooking", id: A.booking.id, date: d4, time: newTime });
+  check("barber moves a booking to a free slot", r.status === 200 && r.data?.booking?.date === d4 && r.data.booking.time === newTime, r.data);
+  r = await A.appClient.post("/api/barber", { action: "moveBooking", id: A.booking.id, date: d3, time: "11:00" });
+  check("moving onto another booking is refused", r.status === 400, r.data);
+  r = await A.appClient.post("/api/barber", { action: "moveBooking", id: A.booking.id, date: d3, time: "15:00" });
+  check("moving into a block is refused", r.status === 400, r.data);
+  r = await B.appClient.post("/api/barber", { action: "moveBooking", id: A.booking.id, date: d4, time: "12:00" });
+  check("another shop's barber cannot move it", r.status === 400, r.data);
+  r = await B.owner.post("/api/admin", { action: "moveBooking", id: A.booking.id, date: d4, time: "12:00" });
+  check("another shop's owner cannot move it", r.status === 400, r.data);
+  const cardAfterMove = await fetch(`${BASE}/api/card/${A.booking.code}.png`);
+  check("card still renders after the move", cardAfterMove.status === 200);
+
+  console.log("— reminders");
+  const tomorrow = chileDate(1);
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: tomorrow, time: "18:00", serviceId: A.service.id, name: "Mañana Cliente", phone: "+56966666666" });
+  const tmId = r.data?.id;
+  check("booking for tomorrow (to remind)", r.status === 200, r.data);
+  r = await anon.get("/api/reminders/cron");
+  check("reminders cron refuses calls without the secret", r.status === 401, r.status);
+  if (process.env.CRON_SECRET) {
+    r = await anon.req("GET", "/api/reminders/cron", undefined, { Authorization: `Bearer ${process.env.CRON_SECRET}` });
+    check("reminders cron finds barbers with bookings tomorrow", r.status === 200 && r.data?.ok && r.data.barbers >= 1, r.data);
+    r = await anon.req("GET", "/api/reminders/cron", undefined, { Authorization: `Bearer ${process.env.CRON_SECRET}` });
+    check("reminders cron nudges each barber once per day", r.status === 200 && r.data?.barbers === 0, r.data);
+  }
+  r = await B.owner.post("/api/admin", { action: "markReminded", id: tmId });
+  check("another shop cannot mark the reminder", r.status === 400, r.data);
+  r = await A.appClient.post("/api/barber", { action: "markReminded", id: tmId });
+  me = await A.appClient.get("/api/barber");
+  check("barber marks the reminder as sent", r.status === 200 && bar(me).find((b) => b.id === tmId)?.reminded === true, r.data);
+  r = await A.appClient.post("/api/barber", { action: "moveBooking", id: tmId, date: d4, time: slots.data?.times?.[6] });
+  me = await A.appClient.get("/api/barber");
+  check("moving a booking clears its reminder", r.status === 200 && bar(me).find((b) => b.id === tmId)?.reminded === false, r.data);
+
+  console.log("— client card");
+  r = await A.appClient.post("/api/barber", { action: "clientProfile", phone: "+56922222222" });
+  check("client card: visits by phone within the shop", r.status === 200 && r.data.visits.some((v) => v.id === A.booking.id), r.data);
+  r = await A.appClient.post("/api/barber", { action: "saveClientNote", phone: "+56922222222", note: "Degradado bajo con el 1" });
+  check("barber saves a private note", r.status === 200, r.data);
+  r = await A.owner.post("/api/admin", { action: "clientProfile", phone: "9 2222 2222" });
+  check("owner sees the same note (phone in any format)", r.status === 200 && r.data.note === "Degradado bajo con el 1", r.data?.note);
+  r = await B.appClient.post("/api/barber", { action: "clientProfile", phone: "+56922222222" });
+  check("another shop sees no visits and no note of that client", r.status === 200 && r.data.visits.length === 0 && r.data.note === "", r.data);
+  r = await B.owner.post("/api/admin", { action: "saveClientNote", phone: "+56922222222", note: "hack" });
+  check("another shop cannot write a note about a client it never had", r.status === 400, r.data);
+  r = await A.appClient.post("/api/barber", { action: "clientProfile", name: "walk in  sin fono" });
+  check("walk-in without phone found by name", r.status === 200 && r.data.visits.some((v) => v.id === walkId), r.data);
+
+  console.log("— earnings");
+  r = await A.appClient.post("/api/barber", { action: "manualBooking", date: chileDate(0), time: "06:00", serviceId: A.service.id, name: "Temprano", phone: "" });
+  const doneId = r.data?.id;
+  await A.appClient.post("/api/barber", { action: "setBookingStatus", id: doneId, status: "realizada" });
+  r = await A.appClient.post("/api/barber", { action: "earnings" });
+  check("Mis ganancias: today counts the booking marked Realizada", r.status === 200 && r.data.day.total === A.service.price && r.data.day.count === 1 && r.data.month.total >= A.service.price, r.data);
+  check("Mis ganancias: top services", r.data?.topServices?.[0]?.count >= 1, r.data?.topServices);
+  r = await A.owner.post("/api/admin", { action: "earnings" });
+  check("owner earnings per barber + total", r.status === 200 && r.data.perBarber.some((p) => p.barberId === A.barber.id && p.day.total === A.service.price) && r.data.day.total === A.service.price, r.data);
+  r = await B.owner.post("/api/admin", { action: "earnings" });
+  check("another shop's earnings do not include it", r.status === 200 && r.data.day.total === 0, r.data?.day);
+
+  console.log("— security: password resets and lockout");
+  if (process.env.MAIL_OUTBOX) {
+    const fresh = new Client("reset");
+    r = await fresh.post("/api/admin/auth", { action: "forgot", email: A.email });
+    check("owner: '¿Olvidaste tu contraseña?' sends a code", r.status === 200 && r.data?.sent, r.data);
+    r = await fresh.post("/api/admin/auth", { action: "forgot", email: `nadie-${RUN}@example.com` });
+    check("owner: unknown email gets the same answer", r.status === 200 && r.data?.sent, r.data);
+    const code = mailCode(A.email, "contraseña");
+    r = await fresh.post("/api/admin/auth", { action: "reset", email: A.email, code: code === "000000" ? "111111" : "000000", password: "nueva-clave-456" });
+    check("owner: wrong reset code refused", r.status === 401, r.data);
+    r = await fresh.post("/api/admin/auth", { action: "reset", email: A.email, code, password: "corta" });
+    check("owner: short new password refused", r.status === 400, r.data);
+    r = await fresh.post("/api/admin/auth", { action: "reset", email: A.email, code, password: "nueva-clave-456" });
+    check("owner: reset with the emailed code sets the password and signs in", r.status === 200 && (await fresh.get("/api/admin")).status === 200, r.data);
+    r = await fresh.post("/api/admin/auth", { action: "reset", email: A.email, code, password: "otra-clave-789" });
+    check("owner: a reset code works only once", r.status === 401, r.data);
+    r = await new Client("login").post("/api/admin/auth", { action: "password", email: A.email, password: "nueva-clave-456" });
+    check("owner: logs in with the new password", r.status === 200, r.data);
+    const barberEmail = `barber-${RUN}-a@example.com`;
+    r = await new Client("b").post("/api/barber/auth", { action: "forgot", email: barberEmail });
+    const bcode = mailCode(barberEmail, "contraseña");
+    check("barber: '¿Olvidaste tu contraseña?' sends a code", r.status === 200 && bcode.length === 6, r.data);
+    const bc = new Client("b2");
+    r = await bc.post("/api/barber/auth", { action: "reset", email: barberEmail, code: bcode, password: "barbero-456" });
+    check("barber: reset signs in", r.status === 200 && (await bc.get("/api/barber")).status === 200, r.data);
+    r = await new Client("b3").post("/api/barber/auth", { email: barberEmail, password: "barbero-456" });
+    check("barber: logs in with the new password", r.status === 200, r.data);
+  }
+  const attacker = { "X-Forwarded-For": `203.0.113.${Math.floor(Math.random() * 200) + 1}` };
+  const atk = new Client("attacker");
+  const statuses = [];
+  for (let i = 0; i < 5; i++) statuses.push((await atk.req("POST", "/api/admin/auth", { action: "password", email: B.email, password: `mala-${i}` }, attacker)).status);
+  check("owner: 4 wrong passwords → 401, the 5th locks (429)", statuses.slice(0, 4).every((s) => s === 401) && statuses[4] === 429, statuses);
+  r = await atk.req("POST", "/api/admin/auth", { action: "password", email: B.email, password: "clave-segura-123" }, attacker);
+  check("owner: locked even with the right password (15 min)", r.status === 429 && /15 minutos|minutos/.test(r.data?.error || ""), r.data);
+  r = await new Client("other-ip").req("POST", "/api/admin/auth", { action: "password", email: B.email, password: "clave-segura-123" }, { "X-Forwarded-For": "198.51.100.7" });
+  check("owner: the lock is per IP (the real owner elsewhere still gets in)", r.status === 200, r.data);
+  const bstat = [];
+  for (let i = 0; i < 5; i++) bstat.push((await atk.req("POST", "/api/barber/auth", { email: `barber-${RUN}-b@example.com`, password: `mala-${i}` }, attacker)).status);
+  r = await atk.req("POST", "/api/barber/auth", { email: `barber-${RUN}-b@example.com`, password: "barbero-123" }, attacker);
+  check("barber: 5 wrong passwords lock the account for that IP", bstat[4] === 429 && r.status === 429, { bstat, last: r.status });
+  const cstat = [];
+  const attacker2 = { "X-Forwarded-For": "192.0.2.55" };
+  for (let i = 0; i < 5; i++) cstat.push((await atk.req("POST", "/api/admin/auth", { action: "verify", email: B.email, code: String(100000 + i) }, attacker2)).status);
+  check("owner login codes are locked out too (4×401 then 429)", cstat.slice(0, 4).every((s) => s === 401) && cstat[4] === 429, cstat);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

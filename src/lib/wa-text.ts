@@ -52,3 +52,40 @@ export const confirmedCaption = (name: string) =>
 export function confirmWaLink(clientPhone: string, message: string, cardUrl: string) {
   return waMeLink(clientPhone, cardUrl ? `${message}\n\n${cardUrl}` : message);
 }
+
+/** "mañana jueves 17 de diciembre" style: the full day, with "hoy"/"mañana" in front when it applies. */
+function fullDay(date: string, today = todayInChile()) {
+  const long = longDate(date);
+  if (date === today) return `hoy ${long}`;
+  if (date === addDays(today, 1)) return `mañana ${long}`;
+  return `el ${long}`;
+}
+
+export type ReminderInput = BookingTextInput & { cardUrl?: string };
+
+/** The day-before reminder the barber sends from his own WhatsApp ("Recordar a Juan"). */
+export function reminderText(b: ReminderInput, today?: string) {
+  const lines = [
+    `Hola *${firstName(cleanName(b.name)) || "👋"}* 👋 Te recordamos tu hora de *${fullDay(b.date, today)} a las ${clock(b.time)}* 💈`,
+    "",
+    `✂️ *${b.service}* con *${b.barber}*`,
+  ];
+  if (b.address) lines.push(`📍 ${b.address}`, `🗺️ Cómo llegar: ${mapsUrl(b.address)}`);
+  if (b.cardUrl) lines.push("", `Tu cita: ${b.cardUrl}`);
+  lines.push("", "Si no puedes venir, avísanos por aquí para darle la hora a otro cliente 🙏");
+  return lines.join("\n");
+}
+
+/** After "Cambiar hora": the notice the barber/owner sends to the client. */
+export function movedText(b: ReminderInput, today?: string) {
+  const lines = [
+    `Hola *${firstName(cleanName(b.name)) || "👋"}* 👋 Cambiamos tu hora:`,
+    "",
+    `🗓️ Nueva hora: *${fullDay(b.date, today)} a las ${clock(b.time)}*`,
+    `💈 *${b.service}* con *${b.barber}*`,
+  ];
+  if (b.address) lines.push(`📍 ${b.address}`, `🗺️ Cómo llegar: ${mapsUrl(b.address)}`);
+  if (b.cardUrl) lines.push("", `Tu cita: ${b.cardUrl}`);
+  lines.push("", "¿Te acomoda? Respóndenos por aquí 🙏");
+  return lines.join("\n");
+}

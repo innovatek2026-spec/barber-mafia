@@ -175,7 +175,7 @@ const STATUS_LABEL = { confirmada: "Confirmada", realizada: "Realizada", cancela
  * onConfirm marks the booking confirmed (server). The "Confirmar por WhatsApp" tap first opens the confirming
  * person's own WhatsApp on the client's chat with the text ready to send: the platform itself sends nothing.
  */
-export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarber, empty, address = "" }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; showBarber: boolean; empty: string; address?: string }) {
+export function BookingList({ bookings, onStatus, onDelete, onConfirm, onClient, showBarber, empty, address = "" }: { bookings: Booking[]; onStatus: (id: number, status: Booking["status"]) => void; onDelete?: (id: number) => void; onConfirm?: (id: number) => void; onClient?: (b: Booking) => void; showBarber: boolean; empty: string; address?: string }) {
   if (!bookings.length) return <p className="pk-muted pk-empty">{empty}</p>;
   const days = [...new Set(bookings.map((b) => b.date))];
   return (
@@ -187,18 +187,18 @@ export function BookingList({ bookings, onStatus, onDelete, onConfirm, showBarbe
             <article key={b.id} className={`pk-booking st-${b.status}`}>
               <div className="pk-booking-time"><strong>{b.time}</strong><small>{b.endTime}</small></div>
               <div className="pk-booking-main">
-                <strong>{b.name}</strong>
-                <span>{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
-                <a href={waMeLink(b.phone) || undefined} target="_blank" rel="noopener noreferrer" onClick={(e) => { const href = waMeLink(b.phone); if (href) { e.preventDefault(); openWa(href); } }}>{b.phone}</a>
+                {onClient ? <button type="button" className="pk-client" onClick={() => onClient(b)} aria-label={`Ficha de ${b.name}`}>{b.name}</button> : <strong>{b.name}</strong>}
+                <span>{b.source === "manual" ? "En el local · " : ""}{b.serviceName} · {price(b.price)}{showBarber ? ` · ${b.barberName}` : ""}</span>
+                {b.phone && <a href={waMeLink(b.phone) || undefined} target="_blank" rel="noopener noreferrer" onClick={(e) => { const href = waMeLink(b.phone); if (href) { e.preventDefault(); openWa(href); } }}>{b.phone}</a>}
                 <em className={`pk-status st-${b.status}`}>{STATUS_LABEL[b.status]} · Nº {String(b.id).padStart(4, "0")}</em>
                 {b.status === "confirmada" && (b.barberConfirmed
                   ? <em className="pk-wa-ok"><CheckCircle2 size={13} aria-hidden="true" /> Confirmada{b.confirmChannel === "whatsapp" ? " · enviada por WhatsApp" : ""}</em>
                   : <em className="pk-pending">Pendiente de confirmar</em>)}
                 {b.waConfirmed && b.status === "confirmada" && <em className="pk-wa-ok">✅ El cliente confirmó por WhatsApp</em>}
-                {b.status === "confirmada" && b.code && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} />}
+                {b.status === "confirmada" && b.code && b.phone && (b.barberConfirmed || !onConfirm) && <SendConfirmation booking={b} address={address} />}
               </div>
               <div className="pk-booking-actions">
-                {b.status === "confirmada" && onConfirm && !b.barberConfirmed && <button type="button" className="pk-btn small pk-confirm" data-wa={confirmHref(b, address)} onClick={() => { openWa(confirmHref(b, address)); onConfirm(b.id); }}><WhatsAppIcon size={15} /> Confirmar por WhatsApp</button>}
+                {b.status === "confirmada" && onConfirm && !b.barberConfirmed && b.phone && <button type="button" className="pk-btn small pk-confirm" data-wa={confirmHref(b, address)} onClick={() => { openWa(confirmHref(b, address)); onConfirm(b.id); }}><WhatsAppIcon size={15} /> Confirmar por WhatsApp</button>}
                 {b.status === "confirmada" && <button type="button" className={`pk-btn small ${onConfirm && !b.barberConfirmed ? "ghost" : ""}`} onClick={() => onStatus(b.id, "realizada")}>Realizada</button>}
                 {b.status === "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => { if (confirm(`¿Cancelar la cita de ${b.name}?`)) onStatus(b.id, "cancelada"); }}>Cancelar</button>}
                 {b.status !== "confirmada" && <button type="button" className="pk-btn small ghost" onClick={() => onStatus(b.id, "confirmada")}>Reactivar</button>}

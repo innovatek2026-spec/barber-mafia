@@ -11,6 +11,9 @@ import { isEmail } from "@/lib/owner";
 import { hashPassword } from "@/lib/passwords";
 import { superEmail } from "@/lib/platform";
 import { confirmBooking } from "@/lib/confirm";
+import { clientProfile, earnings, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
+import { checkOwnerCode, maskEmail, sendOwnerCode } from "@/lib/owner";
+import { guarded } from "@/lib/ratelimit";
 import { addDays, todayInChile } from "@/lib/time";
 import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
@@ -174,6 +177,41 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       const result = await confirmBooking(shopId, idOf(body.id));
       return typeof result === "string" ? result : { ok: true, ...result };
     }
+    // ——— Agenda tools (same as the barber app, for any barber of the shop) ———
+    case "manualBooking":
+      return manualBooking(shop, idOf(body.barberId), body).then((r) => (typeof r === "string" ? r : { ok: true, ...r }));
+    case "slots":
+      return staffSlots(shop, idOf(body.barberId), body.date, body.duration, idOf(body.ignoreId) || undefined);
+    case "moveBooking": {
+      const r = await moveBooking(shop, idOf(body.id), body);
+      return typeof r === "string" ? r : { ok: true, ...r };
+    }
+    case "markReminded":
+      return markReminded(shopId, idOf(body.id));
+    case "clientProfile": {
+      const r = await clientProfile(shopId, body.phone, body.name);
+      return typeof r === "string" ? { failStatus: 404, error: r } : r;
+    }
+    case "saveClientNote":
+      return saveClientNote(shopId, body.phone, body.name, body.note);
+    case "earnings":
+      return earnings(shopId);
+    // ——— Verify the owner's email (publishes the page) ———
+    case "sendVerification": {
+      if (shop.emailVerified) return { ok: true, verified: true };
+      if (!mailReady()) return "El envío de correos no está disponible.";
+      try { await sendOwnerCode(shop.ownerEmail, shop.shopName, "verify"); } catch (error) { return { failStatus: 429, error: error instanceof Error ? error.message : "No pudimos enviar el código." }; }
+      return { ok: true, emailHint: maskEmail(shop.ownerEmail) };
+    }
+    case "verifyEmail": {
+      if (shop.emailVerified) return { ok: true, verified: true };
+      const code = text(body.code, 10).replace(/\D/g, "");
+      const check = await guarded("verify", shop.ownerEmail, async () => code.length === 6 && (await checkOwnerCode(shop.ownerEmail, code, "verify")));
+      if (check.locked) return { failStatus: 429, error: check.locked };
+      if (!check.ok) return { failStatus: 401, error: "Código incorrecto o vencido." };
+      await q("update bm_shops set email_verified_at = now(), updated_at = now() where id = $1", [shopId]);
+      return { ok: true, verified: true };
+    }
     case "deleteBooking":
       await q("delete from bm_bookings where id=$1 and shop_id=$2", [idOf(body.id), shopId]);
       return null;
@@ -199,7 +237,7 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       // An unfinished Mercado Pago checkout is closed so it can never be paid for a shop that no longer exists.
       if (sub?.mp_preapproval_id && sub.mp_status === "pending" && mpReady()) await cancelPreapproval(sub.mp_preapproval_id).catch(() => undefined);
       await tx(async (client) => {
-        for (const table of ["bm_barber_devices", "bm_bookings", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
+        for (const table of ["bm_barber_devices", "bm_client_notes", "bm_bookings", "bm_blocks", "bm_payments", "bm_subscriptions"]) await client.query(`delete from ${table} where shop_id = $1`, [shopId]);
         await client.query("delete from bm_barbers where shop_id = $1", [shopId]);
         await client.query("delete from bm_services where shop_id = $1", [shopId]);
         await client.query("delete from bm_images where shop_id = $1", [shopId]);

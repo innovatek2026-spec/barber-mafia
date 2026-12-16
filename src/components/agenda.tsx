@@ -90,7 +90,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
   const scrolledFor = useRef("");
   useEffect(() => { const t = window.setInterval(() => setNow(chileNow()), 60_000); return () => window.clearInterval(t); }, []);
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => shiftDate(weekStart(day), i)), [day]);
-  const byDay = useMemo(() => { const m = new Map<string, Booking[]>(); for (const b of bookings) { const l = m.get(b.date) ?? []; l.push(b); m.set(b.date, l); } return m; }, [bookings]);
+  const byDay = useMemo(() => { const m = new Map<string, Booking[]>(); for (const b of bookings) { if (b.status === "cancelada") continue; const l = m.get(b.date) ?? []; l.push(b); m.set(b.date, l); } return m; }, [bookings]);
   const busy = (d: string) => (byDay.get(d) ?? []).some((b) => b.status !== "cancelada");
   const schedules = columns.map((c) => c.schedule);
   const week7 = mode === "semana" && allowWeek && columns.length === 1;
@@ -205,7 +205,7 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
         </div>
         {!week7 && !multi && !(byDay.get(day) ?? []).some((b) => b.status !== "cancelada") && <p className="ag-empty">Sin reservas este día.</p>}
       </div>
-      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span><b className="ag-cxl" /> Cancelada</span><span>Cada cliente, un color</span></div>
+      <div className="ag-legend"><span><b className="ag-pend" /> Pendiente</span><span><b className="ag-ok">✓</b> Confirmada</span><span>Cada cliente, un color</span></div>
     </div>
   );
 }

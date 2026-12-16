@@ -90,27 +90,27 @@ export default async function Landing() {
       </section>
 
       <section className="sx-section sx-agenda" id="agenda">
-        <div className="sx-agenda-text">
+        <div className="sx-agenda-head">
           <p className="sx-kicker">NUEVO · AGENDA TIPO CALENDARIO</p>
           <h2 className="sx-h2">CADA BARBERO CON SU PROPIA AGENDA</h2>
           <p className="sx-sub">Cada barbero ve solo sus citas en su app, como un calendario de verdad. El dueño las ve todas.</p>
-          <ul className="sx-feats">
-            {AGENDA_POINTS.map(({ icon: Icon, title, text }) => (
-              <li key={title}>
-                <span className="sx-icon"><Icon size={20} /></span>
-                <div><strong>{title}</strong><span>{text}</span></div>
-              </li>
-            ))}
-          </ul>
         </div>
+        <ul className="sx-feats">
+          {AGENDA_POINTS.map(({ icon: Icon, title, text }) => (
+            <li key={title}>
+              <span className="sx-icon"><Icon size={20} /></span>
+              <div><strong>{title}</strong><span>{text}</span></div>
+            </li>
+          ))}
+        </ul>
         <div className="sx-phones">
           <figure className="sx-phone back">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/landing/agenda-semana.webp" alt="Agenda semanal de un barbero en la app" width={540} height={1018} loading="lazy" decoding="async" />
+            <div className="sx-screen"><img src="/landing/agenda-semana.webp" alt="Agenda semanal de un barbero en la app" width={540} height={1018} loading="lazy" decoding="async" /></div>
           </figure>
           <figure className="sx-phone front">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/landing/agenda-dia.webp" alt="Agenda del día de un barbero: horas al costado y cada cliente de un color" width={540} height={1108} loading="lazy" decoding="async" />
+            <div className="sx-screen"><img src="/landing/agenda-dia.webp" alt="Agenda del día de un barbero: horas al costado y cada cliente de un color" width={540} height={1108} loading="lazy" decoding="async" /></div>
           </figure>
         </div>
       </section>

@@ -5,7 +5,12 @@ App Android del dueño de la plataforma: abre el panel `/super` (todas las barbe
 
 - Paquete: `cl.barbermafia.superadmin` · nombre: **Barber Mafia Admin** · ícono: corona naranja sobre gráfico de barras.
 - Es una envoltura (Capacitor 7) que carga el sitio directamente: la sesión es la misma cookie del sitio y se
-  guarda entre aperturas. Sin push.
+  guarda entre aperturas.
+- **Push «Nueva barbería 💈»** (desde 1.1): al abrir `/super` dentro de la app se crea el canal Android `nuevas_barberias`
+  (importancia alta, sonido `res/raw/venta.ogg`), se pide permiso y el token FCM se guarda en el servidor
+  (`/api/super` › registerDevice, solo con sesión de super-admin). Cada registro de barbería envía el aviso.
+  Solo si el APK se compiló con un google-services.json que incluya `cl.barbermafia.superadmin` (la app lo anuncia
+  con `BMPush/1` en el user agent).
 - **Dirección del servidor: una sola constante**, `serverBase` en `admin.config.json`
   (hoy la preview `https://barber-mafia-saas.vercel.app`; para producción cambiar a `https://barber-mafia.vercel.app`
   y subir `version`/`versionCode`). `npm run config` regenera `capacitor.config.json` y `www/config.js`.
@@ -20,5 +25,9 @@ Abre la app → «Ingresar» → `/admin?volver=super` → correo `cristian.chav
 correo (o la contraseña de la barbería 1, si tiene) → vuelve sola a `/super`.
 
 ## Compilar
-GitHub Actions `.github/workflows/android-admin.yml` (artefacto `BarberMafia-Admin-APK`, APK debug firmado con la
-llave de depuración). Local: `npm ci && npm run android:add && npx cap sync android && cd android && ./gradlew assembleDebug`.
+GitHub Actions `.github/workflows/android-admin.yml` (artefacto `BarberMafia-Admin-APK`). Entradas opcionales:
+`server_url`, `google_services_url` (o secret `ADMIN_GOOGLE_SERVICES_JSON`) y `signing_url` (o secret
+`ADMIN_SIGNING_JSON` = JSON `{"p12": "<base64>", "password": "..."}`). **Firma**: con la llave estable
+(CN=Barber Mafia Admin, SHA-256 94:99:6E:37:…:97:69) cada APK nuevo se instala como actualización del anterior.
+Sin ella Gradle usa una llave de depuración nueva en cada ejecución y Android rechaza la actualización. La 1.0 se firmó
+así (llave perdida): pasar de 1.0 a 1.1 exige desinstalar una vez; desde 1.1 las actualizaciones son en el lugar. Local: `npm ci && npm run android:add && npx cap sync android && cd android && ./gradlew assembleDebug`.

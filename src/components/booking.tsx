@@ -240,12 +240,13 @@ export default function Booking({ settings, services, barbers, today, closedDays
   }, [step, currentDate]);
 
   const phoneDigits = phone.replace(/\D/g, "");
-  const detailsOk = name.trim().length >= 2 && phoneDigits.length >= 8 && phoneDigits.length <= 15 && (!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+  const nameOk = name.trim().split(/\s+/).filter((w) => w.length >= 2).length >= 2;
+  const detailsOk = nameOk && phoneDigits.length >= 8 && phoneDigits.length <= 15 && (!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
 
   async function confirm() {
     if (!barber || !service || !time) return;
     if (!detailsOk) {
-      setError(name.trim().length < 2 ? "Escribe tu nombre." : phoneDigits.length < 8 ? "Escribe tu número de WhatsApp." : "Revisa tu correo.");
+      setError(!nameOk ? "Escribe tu nombre y apellido." : phoneDigits.length < 8 ? "Escribe tu número de WhatsApp." : "Revisa tu correo.");
       return;
     }
     setSending("sending");
@@ -462,7 +463,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
             </dl>
           </div>
           <div className="mf-form">
-            <label><span>Tu nombre</span><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} placeholder="Ej: Andrés Pérez" /></label>
+            <label><span>Nombre y apellido</span><input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} placeholder="Ej: Andrés Pérez (nombre y apellido)" /></label>
             <label><span>Tu WhatsApp</span><input value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" maxLength={30} placeholder="+56 9 1234 5678" /></label>
             <label><span>Correo <em>(opcional)</em></span><input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" maxLength={160} placeholder="tu@correo.cl" /></label>
           </div>

@@ -9,6 +9,11 @@ App Android del dueño de la plataforma: abre el panel `/super` (todas las barbe
 - **Push «Nueva barbería 💈»** (desde 1.1): al abrir `/super` dentro de la app se crea el canal Android `nuevas_barberias`
   (importancia alta, sonido `res/raw/venta.ogg`), se pide permiso y el token FCM se guarda en el servidor
   (`/api/super` › registerDevice, solo con sesión de super-admin). Cada registro de barbería envía el aviso.
+  **Desde 1.3**: sonido propio de **moneda** (`res/raw/moneda.ogg`, sintetizado desde cero por
+  `scripts/make-moneda-sound.py`, sin muestras de terceros), distinto del «venta» de la app de barberos, en el canal nuevo
+  `nuevas_barberias_moneda` (importancia alta; lo crea MainActivity al abrir y es el canal por defecto de Firebase). La 1.2
+  sigue sonando con «venta» en `nuevas_barberias` hasta actualizarse. El aviso lleva la **foto de la barbería**
+  (su logo; si no tiene, la foto de su página = primera foto de barbero; si nada, el ícono de la app).
   Solo si el APK se compiló con un google-services.json que incluya `cl.barbermafia.superadmin` (la app lo anuncia
   con `BMPush/1` en el user agent).
 - **Dirección del servidor: una sola constante**, `serverBase` en `admin.config.json`

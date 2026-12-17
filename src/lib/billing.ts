@@ -1,3 +1,4 @@
+import { SHOP_PHOTO_SQL } from "./push";
 import type { PoolClient } from "pg";
 import { q, tx } from "./db";
 import { computeStatus, daysLeft, paidUntilAfterPayment, type BillingFacts } from "./billing-rules";
@@ -302,7 +303,7 @@ export type BillingInfo = Awaited<ReturnType<typeof billingInfo>>;
 export async function superOverview() {
   await ensureRows();
   const shops = await q<Row>(
-    `select s.id, s.slug, s.shop_name, s.owner_email, s.city, s.whatsapp, s.plan_status, s.exempt, s.created_at,
+    `select s.id, s.slug, s.shop_name, s.owner_email, s.city, s.whatsapp, s.plan_status, s.exempt, s.created_at, ${SHOP_PHOTO_SQL} as logo_id,
        b.manual_status, b.trial_ends_at, b.paid_until, b.plan, b.mp_status, b.next_charge_at,
        (select count(*)::int from bm_barbers x where x.shop_id = s.id and not x.deleted) as barbers,
        (select count(*)::int from bm_bookings x where x.shop_id = s.id) as bookings,
@@ -324,7 +325,7 @@ export async function superOverview() {
     if (paying && plan) mrr += monthlyValue(plan);
     return {
       id: Number(s.id), slug: String(s.slug), name: String(s.shop_name), ownerEmail: String(s.owner_email), city: String(s.city ?? ""), whatsapp: String(s.whatsapp ?? ""), status: String(s.plan_status), exempt: Boolean(s.exempt),
-      createdAt: iso(s.created_at), manual: Boolean(s.manual_status), trialEndsAt: iso(s.trial_ends_at), paidUntil: iso(s.paid_until), plan: s.plan ? String(s.plan) : null,
+      logo: s.logo_id ? `/api/img/${Number(s.logo_id)}` : "", createdAt: iso(s.created_at), manual: Boolean(s.manual_status), trialEndsAt: iso(s.trial_ends_at), paidUntil: iso(s.paid_until), plan: s.plan ? String(s.plan) : null,
       mpStatus: s.mp_status ? String(s.mp_status) : null, nextChargeAt: iso(s.next_charge_at), barbers: Number(s.barbers), bookings: Number(s.bookings),
       lastPayment: s.last_payment as { amount: number; status: string; paid_at: string; source: string; plan: string | null } | null,
       mrr: paying && plan ? monthlyValue(plan) : 0,

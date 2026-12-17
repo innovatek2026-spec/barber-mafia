@@ -26,6 +26,12 @@ export async function GET() {
   return ok({ loggedIn: Boolean(shop), shop: shop ? { name: shop.shopName, slug: shop.slug } : null, superAdmin: Boolean(shop && session?.sa), mailReady: mailReady() });
 }
 
+/** This site's public origin (for the shop photo URL inside the push). */
+const publicOrigin = (request: Request) => {
+  const url = new URL(request.url);
+  return `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`;
+};
+
 const wait = () => new Promise((resolve) => setTimeout(resolve, 400));
 
 export async function POST(request: Request) {
@@ -108,7 +114,7 @@ export async function POST(request: Request) {
         await setSession({ role: "owner", id: shopId, sa: false });
         // "Nueva barbería 💈" on the platform owner's phone (Barber Mafia Admin app). After the response, and
         // notifyNewShop never throws: a push problem can never break a sign-up.
-        try { after(() => notifyNewShop(shopId, superEmail(), TRIAL_DAYS).then(() => undefined)); } catch (error) { console.error("new shop push not scheduled", error); }
+        try { after(() => notifyNewShop(shopId, superEmail(), TRIAL_DAYS, publicOrigin(request)).then(() => undefined)); } catch (error) { console.error("new shop push not scheduled", error); }
         let verifySent = false;
         if (mailReady()) {
           try { await sendOwnerCode(email, shopName, "verify"); verifySent = true; } catch (error) { console.error("verify code failed", error); }

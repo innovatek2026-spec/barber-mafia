@@ -126,10 +126,26 @@ export async function sendBarberPush(shopId: number, barberId: number, message: 
 }
 
 // ——— The platform owner's phones (Barber Mafia Admin app, cl.barbermafia.superadmin) ———
-// "Nueva barbería 💈" every time a shop signs up. Own Android channel (created by the /super page inside the
-// admin app): high importance, the same "venta" sound. Tokens in bm_super_devices, registered only from a
-// super-admin session (/api/super › registerDevice).
-export const SUPER_CHANNEL = "nuevas_barberias";
+// "Nueva barbería 💈" every time a shop signs up, with the shop's own photo (its logo, when it has one).
+// Own Android channel with its own sound, different from the barbers' app: since Admin 1.3 the "moneda" coin
+// sound (res/raw/moneda.ogg) on channel nuevas_barberias_moneda (high importance; created natively by the app
+// and again by the /super page). Channels are immutable on a phone, so a new sound = a new id. Admin 1.2 has
+// neither that channel nor the file: Firebase then falls back to its manifest default channel nuevas_barberias
+// (the old "venta" sound), so 1.2 keeps ringing until it is updated.
+// Tokens in bm_super_devices, registered only from a super-admin session (/api/super › registerDevice).
+export const SUPER_CHANNEL = "nuevas_barberias_moneda";
+export const SUPER_SOUND = "moneda";
+/**
+ * SQL for a shop's picture (alias s = bm_shops): its LOGO (Admin › Barbería › Logo, the circle on its page), else
+ * its page photo (the first barber photo the public page shows in its hero, same order), else null (default icon).
+ */
+export const SHOP_PHOTO_SQL = `coalesce(s.logo_id, (select b.photo_id from bm_barbers b where b.shop_id = s.id and b.active and not b.deleted and b.photo_id is not null order by b.sort, b.id limit 1))`;
+
+/** Public https address of the shop's photo for the notification (PNG: FCM/Android decode it everywhere), or "". */
+export function shopImageUrl(origin: string, logoId: number | null | undefined) {
+  const base = (origin || "").replace(/\/+$/, "");
+  return logoId && /^https?:\/\/[^/]+$/.test(base) ? `${base}/api/img/${Number(logoId)}?png=1` : "";
+}
 const MAX_SUPER_DEVICES = 5;
 
 export async function registerSuperDevice(email: string, token: string, platform: string) {
@@ -149,13 +165,13 @@ export async function superDeviceCount(email: string) {
 }
 
 /** "Nueva barbería 💈" / "Barbería X · Los Ángeles · prueba 3 días". */
-export function newShopPush(shop: { id: number; name: string; city: string; slug: string; trialDays: number }) {
+export function newShopPush(shop: { id: number; name: string; city: string; slug: string; trialDays: number; image?: string }) {
   const body = [shop.name.trim() || shop.slug, shop.city.trim(), `prueba ${shop.trialDays} día${shop.trialDays === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
-  return { title: "Nueva barbería 💈", body, data: { shopId: String(shop.id), slug: shop.slug } };
+  return { title: "Nueva barbería 💈", body, image: shop.image || "", data: { shopId: String(shop.id), slug: shop.slug } };
 }
 
 /** Sends a notice to every registered phone of the super-admin (current SUPER email). Never throws. */
-export async function sendSuperPush(email: string, message: { title: string; body: string; data?: Record<string, string> }, kind = "new_shop") {
+export async function sendSuperPush(email: string, message: { title: string; body: string; image?: string; data?: Record<string, string> }, kind = "new_shop") {
   const account = serviceAccount();
   if (!account) return { sent: 0, devices: 0, configured: false, errors: [] as string[] };
   let targets: { id: number; token: string }[] = [];
@@ -172,14 +188,17 @@ export async function sendSuperPush(email: string, message: { title: string; bod
     const token = await accessToken(account);
     const title = message.title.slice(0, 120);
     const body = message.body.slice(0, 240);
+    // FCM fetches the picture itself, so only a public https address (plain http only in local tests with a fake FCM).
+    const image = /^https:\/\//.test(message.image ?? "") || (process.env.FCM_API_BASE && /^http:\/\//.test(message.image ?? "")) ? String(message.image).slice(0, 500) : "";
     const gone: number[] = [];
     await Promise.allSettled(targets.map(async (target) => {
       const response = await fetch(`${fcmBase()}/v1/projects/${account.project_id}/messages:send`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({ message: { token: target.token,
-          notification: { title, body },
-          data: { kind, title, body, ...(message.data ?? {}) },
-          android: { priority: "high", ttl: "86400s", notification: { channel_id: SUPER_CHANNEL, sound: PUSH_SOUND, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_vibrate_timings: true } } } }),
+          // image = the shop's photo: Android shows it as the large picture (collapsed: thumbnail at the right).
+          notification: { title, body, ...(image ? { image } : {}) },
+          data: { kind, title, body, ...(image ? { image } : {}), ...(message.data ?? {}) },
+          android: { priority: "high", ttl: "86400s", notification: { channel_id: SUPER_CHANNEL, sound: SUPER_SOUND, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_vibrate_timings: true, ...(image ? { image } : {}) } } } }),
       });
       if (response.ok) { sent += 1; return; }
       const detail = (await response.json().catch(() => null)) as { error?: { status?: string; details?: { errorCode?: string }[] } } | null;
@@ -198,11 +217,13 @@ export async function sendSuperPush(email: string, message: { title: string; bod
 }
 
 /** After a shop signs up: tell the platform owner. Reads the shop itself; never throws (sign-up never depends on it). */
-export async function notifyNewShop(shopId: number, email: string, trialDays: number) {
+export async function notifyNewShop(shopId: number, email: string, trialDays: number, origin = "") {
   try {
-    const [shop] = await q<{ id: number; shop_name: string; city: string; slug: string }>("select id, shop_name, city, slug from bm_shops where id = $1", [shopId]);
+    const [shop] = await q<{ id: number; shop_name: string; city: string; slug: string; logo_id: string | null }>(`select s.id, s.shop_name, s.city, s.slug, ${SHOP_PHOTO_SQL} as logo_id from bm_shops s where s.id = $1`, [shopId]);
     if (!shop) return null;
-    return await sendSuperPush(email, newShopPush({ id: Number(shop.id), name: String(shop.shop_name), city: String(shop.city ?? ""), slug: String(shop.slug), trialDays }));
+    // A brand-new shop usually has no photo yet: then no image (the app icon shows), never a broken one.
+    const image = shopImageUrl(origin, shop.logo_id ? Number(shop.logo_id) : null);
+    return await sendSuperPush(email, newShopPush({ id: Number(shop.id), name: String(shop.shop_name), city: String(shop.city ?? ""), slug: String(shop.slug), trialDays, image }));
   } catch (error) {
     console.error("new shop push failed:", error instanceof Error ? error.message : error);
     return null;

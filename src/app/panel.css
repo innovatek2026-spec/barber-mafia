@@ -169,7 +169,10 @@ body:has(.pk){background:#0d1119}
 .pk-super-row{margin-bottom:0;padding:0}
 .pk-super-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:14px;cursor:pointer;list-style:none}
 .pk-super-head::-webkit-details-marker{display:none}
-.pk-super-title{min-width:0;display:flex;flex-direction:column;gap:3px}
+.pk-super-title{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+/* The shop's own photo in the /super list (platform icon until it uploads one). */
+.pk-super-photo{flex:0 0 44px;width:44px;height:44px;border-radius:50%;object-fit:cover;background:#1b2232;box-shadow:0 0 0 2px var(--line)}
+.pk-super-photo.is-default{object-fit:contain;padding:4px;opacity:.85}
 .pk-super-title strong{font-weight:800;font-size:16px;overflow-wrap:anywhere}
 .pk-super-title small{color:var(--soft);font-size:12.5px;overflow-wrap:anywhere}
 .pk-super-line{color:#fff!important;opacity:.85}

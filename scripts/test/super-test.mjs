@@ -1,6 +1,6 @@
 // Super-admin extras, against a running LOCAL app (scripts/test/run-local.sh) with a fake FCM:
 //  1. "Nueva barbería 💈" push to the platform owner's phones (Barber Mafia Admin app): device registration only
-//     from a super-admin session, push on every sign-up (channel nuevas_barberias, "venta" sound), dead tokens
+//     from a super-admin session, push on every sign-up (channel nuevas_barberias_moneda, "moneda" coin sound, the shop's own photo), dead tokens
 //     dropped, sign-up never waits for or depends on the push, test push.
 //  2. "Eliminar barbería" in /super: preview counts, typed confirmation (slug), shop 1 / exempt protected, every
 //     row of the shop removed, other shops untouched, active Mercado Pago subscription blocks unless forced, log.
@@ -8,6 +8,7 @@
 //   BASE=… MAIL_OUTBOX=… DATABASE_URL=… FCM_LOG=… SUPER_EMAIL=… SUPER_PASSWORD=… node scripts/test/super-test.mjs
 import { readFileSync, existsSync } from "node:fs";
 import pg from "pg";
+import sharp from "sharp";
 import ts from "typescript";
 
 const BASE = (process.env.BASE || "http://127.0.0.1:3100").replace(/\/$/, "");
@@ -48,6 +49,12 @@ class Client {
   }
   get(p) { return this.req("GET", p); }
   post(p, b) { return this.req("POST", p, b); }
+  async upload(path, buf, type, name = "logo.png") {
+    const form = new FormData();
+    form.append("file", new Blob([buf], { type }), name);
+    const res = await fetch(BASE + path, { method: "POST", headers: this.headers(), body: form });
+    return { status: res.status, data: await res.json().catch(() => null) };
+  }
 }
 const allWeek = Array.from({ length: 7 }, () => ({ open: true, start: "10:00", end: "20:00", breaks: [] }));
 const chileDate = (offset) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offset * 86_400_000));
@@ -134,7 +141,8 @@ async function main() {
   check("title «Nueva barbería 💈»", msg?.message?.notification?.title === "Nueva barbería 💈", msg?.message?.notification);
   check("body «<shop> · <city> · prueba 3 días»", msg?.message?.notification?.body === `${N.name} · Concepción · prueba 3 días`, msg?.message?.notification?.body);
   check("to the super-admin's token, Firebase project of the service account", msg?.message?.token === TOKEN && msg?.project === "bm-local-test", { t: msg?.message?.token, p: msg?.project });
-  check("Android: channel nuevas_barberias, sound venta, high priority", msg?.message?.android?.notification?.channel_id === "nuevas_barberias" && msg.message.android.notification.sound === "venta" && msg.message.android.priority === "high", msg?.message?.android);
+  check("Android: own channel nuevas_barberias_moneda, coin sound «moneda», high priority", msg?.message?.android?.notification?.channel_id === "nuevas_barberias_moneda" && msg.message.android.notification.sound === "moneda" && msg.message.android.priority === "high", msg?.message?.android);
+  check("a just-created shop has no photo yet → no image in the push (app icon shows)", !msg?.message?.notification?.image && !msg?.message?.android?.notification?.image && !msg?.message?.data?.image, msg?.message?.notification);
   check("data carries kind new_shop + shop id", msg?.message?.data?.kind === "new_shop" && Number(msg.message.data.shopId) === N.id, msg?.message?.data);
   await sleep(500);
   const deadRows = await sql("select count(*)::int as n from bm_saas.bm_super_devices where token = $1", [DEAD]);
@@ -159,6 +167,31 @@ async function main() {
   await sleep(600);
   check("no phones registered → sign-up works, nothing sent", Z.id > 0 && fcmMessages().length === b0);
 
+  console.log("— the shop's own photo (/super list + push)");
+  let ov = await sup.get("/api/super");
+  let rowN = ov.data?.shops?.find((x) => x.id === N.id);
+  check("/super row of a shop without photo: logo empty (default icon)", rowN && rowN.logo === "", rowN?.logo);
+  // Fallback: no logo but a barber photo (the photo its page shows in the hero) → that photo.
+  await N.owner.post("/api/admin", { action: "saveBarber", name: `Barbero Foto ${RUN}`, schedule: allWeek, active: true });
+  const face = await sharp({ create: { width: 300, height: 300, channels: 3, background: { r: 120, g: 60, b: 20 } } }).webp().toBuffer();
+  const [faceRow] = await sql("insert into bm_saas.bm_images (shop_id, mime, data) values ($1, 'image/webp', $2) returning id", [N.id, face]);
+  await sql("update bm_saas.bm_barbers set photo_id = $1 where shop_id = $2", [faceRow.id, N.id]);
+  ov = await sup.get("/api/super");
+  rowN = ov.data?.shops?.find((x) => x.id === N.id);
+  check("no logo → /super row falls back to the page photo (barber photo)", rowN?.logo === `/api/img/${faceRow.id}`, rowN?.logo);
+  const pic = await sharp({ create: { width: 600, height: 600, channels: 3, background: { r: 20, g: 120, b: 200 } } }).png().toBuffer();
+  const up = await N.owner.upload("/api/admin/logo", pic, "image/png");
+  check("the new shop uploads its photo (Admin › Barbería › Logo)", up.status === 200 && up.data?.logoId > 0, up.data);
+  ov = await sup.get("/api/super");
+  rowN = ov.data?.shops?.find((x) => x.id === N.id);
+  check("/super row shows the LOGO right away (logo wins over the barber photo)", rowN?.logo === `/api/img/${up.data?.logoId}`, rowN?.logo);
+  const pub = await new Client().get(`/${N.slug}`);
+  check("…the same image its public page shows", String(pub.data).includes(`/api/img/${up.data?.logoId}`));
+  const others = ov.data.shops.filter((x) => x.id !== N.id && x.logo);
+  check("other shops' rows don't get this photo", others.every((x) => x.logo !== rowN?.logo));
+  const pngRes = await fetch(`${BASE}/api/img/${up.data?.logoId}?png=1`);
+  check("photo URL for the push serves a PNG", pngRes.status === 200 && pngRes.headers.get("content-type") === "image/png");
+
   console.log("— test push");
   r = await A.owner.post("/api/super", { action: "testPush" });
   check("a shop owner cannot send the test push", r.status === 403, r.status);
@@ -167,7 +200,10 @@ async function main() {
   r = await sup.post("/api/super", { action: "testPush" });
   check("super-admin test push reaches FCM", r.status === 200 && r.data.sent === 1 && r.data.devices === 1, r.data);
   const tm = fcmMessages().slice(bt)[0];
-  check("test push uses the same channel and sound", tm?.message?.android?.notification?.channel_id === "nuevas_barberias" && tm.message.data.kind === "test", tm?.message);
+  check("test push uses the same channel and sound", tm?.message?.android?.notification?.channel_id === "nuevas_barberias_moneda" && tm.message.android.notification.sound === "moneda" && tm.message.data.kind === "test", tm?.message);
+  const want = `/api/img/${up.data?.logoId}?png=1`;
+  const img = tm?.message?.notification?.image || "";
+  check("test push carries the newest shop photo (notification.image + android.image + data.image)", /^https?:\/\/[^/]+\/api\/img\//.test(img) && img.endsWith(want) && tm.message.android.notification.image === img && tm.message.data.image === img, tm?.message?.notification);
 
   console.log("— Eliminar barbería");
   const D = await fill(await signup("Borrar"));

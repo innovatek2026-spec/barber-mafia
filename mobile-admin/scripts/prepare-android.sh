@@ -30,10 +30,44 @@ MAIN="android/app/src/main/java/${APP_ID//.//}/MainActivity.java"
 cat > "$MAIN" <<JAVA
 package ${APP_ID};
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.ContentResolver;
+import android.media.AudioAttributes;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.webkit.CookieManager;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        createCoinChannel();
+    }
+
+    // "Nueva barbería 💈" channel with the coin sound (res/raw/moneda.ogg), made natively on every start so it
+    // exists before any push even if /super was never opened. Android keeps the first settings of a channel id.
+    private void createCoinChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationChannel channel = new NotificationChannel("nuevas_barberias_moneda", "Nuevas barberías (sonido de moneda)", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("Aviso con sonido de moneda cada vez que una barbería se registra");
+            channel.enableVibration(true);
+            channel.enableLights(true);
+            channel.setLightColor(0xFFFF6A13);
+            channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+            AudioAttributes audio = new AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .build();
+            channel.setSound(Uri.parse(ContentResolver.SCHEME_ANDROID_RESOURCE + "://" + getPackageName() + "/raw/moneda"), audio);
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        } catch (Exception ignored) {}
+    }
+
     @Override
     public void onPause() {
         super.onPause();
@@ -54,8 +88,9 @@ MANIFEST="android/app/src/main/AndroidManifest.xml"
 if [ -f google-services.json ]; then
   cp google-services.json android/app/google-services.json
   echo "google-services.json added: native push ON."
-  grep -q "default_notification_channel_id" "$MANIFEST" || sed -i 's#</application>#    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="nuevas_barberias" />\n    </application>#' "$MANIFEST"
-  grep -q "nuevas_barberias" "$MANIFEST" || { echo "Could not add the default notification channel to $MANIFEST" >&2; exit 1; }
+  # Since 1.3 the default (fallback) channel is the coin-sound one, created natively in MainActivity.
+  grep -q "default_notification_channel_id" "$MANIFEST" || sed -i 's#</application>#    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="nuevas_barberias_moneda" />\n    </application>#' "$MANIFEST"
+  grep -q "nuevas_barberias_moneda" "$MANIFEST" || { echo "Could not add the default notification channel to $MANIFEST" >&2; exit 1; }
 else
   rm -f android/app/google-services.json
   echo "No google-services.json: native push OFF."
@@ -63,11 +98,14 @@ fi
 
 # 5. "venta" cash-register sound (same file as the barbers' app, mobile/res/raw/venta.ogg) for the
 #    "nuevas_barberias" channel, kept even if resource shrinking is ever turned on.
+#    Since 1.3 the admin app's own sound is "moneda" (original coin sound, scripts/make-moneda-sound.py) on channel
+#    "nuevas_barberias_moneda"; venta.ogg stays for the old channel.
 mkdir -p "$RES/raw"
 cp res/raw/venta.ogg "$RES/raw/venta.ogg"
+cp res/raw/moneda.ogg "$RES/raw/moneda.ogg"
 cat > "$RES/raw/keep.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/venta" />
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/venta,@raw/moneda" />
 XML
 
 # 6. Stable signing key, so every new APK installs as an UPDATE of the previous one (same package, higher

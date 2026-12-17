@@ -1,12 +1,12 @@
 import { readSession } from "@/lib/auth";
 import { superExtendTrial, superMarkPaid, superOverview, superSetStatus } from "@/lib/billing";
-import { withClient } from "@/lib/db";
+import { q, withClient } from "@/lib/db";
 import { fail, int, ok } from "@/lib/http";
 import { mpReady } from "@/lib/mercadopago";
 import { getShop } from "@/lib/shop";
 import { resyncLegacyShop } from "@/lib/schema";
 import { superEmail } from "@/lib/platform";
-import { fcmReady, registerSuperDevice, sendSuperPush, superDeviceCount, unregisterSuperDevice } from "@/lib/push";
+import { fcmReady, registerSuperDevice, sendSuperPush, SHOP_PHOTO_SQL, shopImageUrl, superDeviceCount, unregisterSuperDevice } from "@/lib/push";
 import { adminLog, deleteShop, shopDeletionPreview } from "@/lib/super-admin";
 
 export const dynamic = "force-dynamic";
@@ -50,7 +50,11 @@ export async function POST(request: Request) {
       return ok();
     case "testPush": {
       if (!fcmReady()) return fail("El push no está configurado en este ambiente (falta FIREBASE_SERVICE_ACCOUNT).", 503);
-      const sent = await sendSuperPush(superEmail(), { title: "Nueva barbería 💈", body: "Prueba · así te llegará el aviso de cada barbería nueva" }, "test");
+      // Shows how a real notice looks: the newest shop that already has its own photo lends it to the test.
+      const url = new URL(request.url);
+      const origin = `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`;
+      const [withLogo] = await q<{ logo_id: string }>(`select * from (select ${SHOP_PHOTO_SQL} as logo_id, s.created_at, s.id from bm_shops s) x where logo_id is not null order by created_at desc, id desc limit 1`);
+      const sent = await sendSuperPush(superEmail(), { title: "Nueva barbería 💈", body: "Prueba · así te llegará el aviso de cada barbería nueva", image: shopImageUrl(origin, withLogo ? Number(withLogo.logo_id) : null) }, "test");
       return ok({ sent: sent.sent, devices: sent.devices, errors: sent.errors });
     }
     case "deleteShop": {

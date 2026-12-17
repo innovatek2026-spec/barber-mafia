@@ -10,6 +10,7 @@ type Shop = {
   id: number; slug: string; name: string; ownerEmail: string; city: string; whatsapp: string; status: string; exempt: boolean; createdAt: string | null; manual: boolean;
   trialEndsAt: string | null; paidUntil: string | null; plan: string | null; mpStatus: string | null; nextChargeAt: string | null; barbers: number; bookings: number;
   lastPayment: { amount: number; status: string; paid_at: string; source: string; plan: string | null } | null; mrr: number;
+  /** The shop's logo, else its page photo (first barber photo), "" = none yet (default icon). */ logo?: string;
 };
 type LogEntry = { id: number; at: string; actor: string; action: string; shopId: number | null; slug: string; name: string; detail: Record<string, unknown> };
 type Data = {
@@ -51,6 +52,13 @@ export default function SuperApp() {
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [load]);
+  // Quiet refresh every minute while visible: a shop that just uploaded its photo shows it without a pull.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void api<Data>("/api/super").then((d) => { setData(d); setUpdatedAt(new Date()); }).catch(() => undefined);
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const pull = usePullToRefresh(load);
   const native = useAdminPush(Boolean(data));
   const act = (body: Record<string, unknown>, done: string) => api("/api/super", body).then(() => { setToast(done); window.setTimeout(() => setToast(""), 2500); return load(); }).catch((e) => setToast(e instanceof Error ? e.message : "Algo falló."));
@@ -184,6 +192,7 @@ function ShopRow({ shop: s, act, reload, say }: { shop: Shop; act: (body: Record
   return (
     <details className={`pk-card pk-super-row st-${s.status}`}>
       <summary className="pk-super-head">
+        <ShopPhoto logo={s.logo ?? ""} name={s.name} />
         <div className="pk-super-title">
           <strong>{s.name}</strong>
           <small>#{s.id} · /{s.slug}{s.city ? ` · ${s.city}` : ""}</small>
@@ -297,6 +306,14 @@ function DeleteShop({ shop: s, reload, say }: { shop: Shop; reload: () => Promis
   );
 }
 
+/** The shop's own photo (same image as its public page); the platform icon until the shop uploads one. */
+function ShopPhoto({ logo, name }: { logo: string; name: string }) {
+  const [broken, setBroken] = useState(false);
+  const src = logo && !broken ? logo : "/icon.png";
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={`pk-super-photo${src === "/icon.png" ? " is-default" : ""}`} src={src} alt={src === "/icon.png" ? "" : `Foto de ${name}`} width={44} height={44} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+}
+
 type NativePush = { available: boolean; state: "idle" | "asking" | "on" | "denied" | "error"; detail: string };
 
 /**
@@ -317,7 +334,13 @@ function useAdminPush(signedIn: boolean): NativePush {
     if (!cap?.isNativePlatform?.() || !push || !/BMPush\/1/.test(navigator.userAgent)) return;
     started.current = true;
     setStatus({ available: true, state: "asking", detail: "" });
-    const channel = { id: "nuevas_barberias", name: "Nuevas barberías (sonido de venta)", description: "Aviso con sonido cada vez que una barbería se registra", importance: 5, visibility: 1, vibration: true, sound: "venta.ogg", lights: true, lightColor: "#FF6A13" };
+    // Admin 1.3+ carries res/raw/moneda.ogg: its own channel with the coin sound (the server sends to it). 1.2 has
+    // only venta.ogg: keep its old channel (Firebase falls back to it, the manifest default, for 1.2).
+    const appVersion = Number((navigator.userAgent.match(/BarberMafiaAdmin\/(\d+\.\d+)/) || [])[1] || 0);
+    const coin = appVersion >= 1.3;
+    const channel = coin
+      ? { id: "nuevas_barberias_moneda", name: "Nuevas barberías (sonido de moneda)", description: "Aviso con sonido de moneda cada vez que una barbería se registra", importance: 4, visibility: 1, vibration: true, sound: "moneda.ogg", lights: true, lightColor: "#FF6A13" }
+      : { id: "nuevas_barberias", name: "Nuevas barberías (sonido de venta)", description: "Aviso con sonido cada vez que una barbería se registra", importance: 5, visibility: 1, vibration: true, sound: "venta.ogg", lights: true, lightColor: "#FF6A13" };
     const make = local?.createChannel ? local : push.createChannel ? push : null;
     push.addListener("registration", (t) => {
       const token = (t as { value?: string })?.value ?? "";
@@ -332,7 +355,7 @@ function useAdminPush(signedIn: boolean): NativePush {
       const msg = n as { title?: string; body?: string; data?: Record<string, string> };
       const title = msg.title || msg.data?.title || "Nueva barbería 💈";
       const body = msg.body || msg.data?.body || "";
-      if (local?.schedule) void local.schedule({ notifications: [{ id: Math.floor(Date.now() % 2_000_000_000), title, body, autoCancel: true, channelId: "nuevas_barberias", sound: "venta.ogg" }] }).catch(() => undefined);
+      if (local?.schedule) void local.schedule({ notifications: [{ id: Math.floor(Date.now() % 2_000_000_000), title, body, autoCancel: true, channelId: channel.id, sound: channel.sound }] }).catch(() => undefined);
     });
     void (async () => {
       try {

@@ -22,6 +22,8 @@ function serviceAccount(): ServiceAccount | null {
   }
 }
 export const fcmReady = () => serviceAccount() !== null;
+/** FCM HTTP v1 host (FCM_API_BASE only for local tests with a fake FCM). */
+const fcmBase = () => (process.env.FCM_API_BASE?.trim() || "https://fcm.googleapis.com").replace(/\/+$/, "");
 
 // Android channel created by the app (mobile/www/app.js): high importance (banner at the top), the
 // original "venta" cash-register sound (res/raw/venta.ogg) and vibration. Channel sounds can't change once
@@ -78,7 +80,7 @@ async function accessToken(account: ServiceAccount) {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 })}`;
   const signature = createSign("RSA-SHA256").update(unsigned).sign(account.private_key).toString("base64url");
-  const response = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${signature}` }), signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(process.env.FCM_TOKEN_URL?.trim() || "https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${signature}` }), signal: AbortSignal.timeout(10_000) });
   const data = (await response.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string };
   if (!data.access_token) throw new Error(`FCM token exchange failed: ${response.status} ${data.error ?? ""}`.trim());
   cache.bmFcm = { token: data.access_token, until: Date.now() + (data.expires_in ?? 3600) * 1000, email: account.client_email };
@@ -99,7 +101,7 @@ export async function sendBarberPush(shopId: number, barberId: number, message: 
     const body = message.body.slice(0, 240);
     const gone: number[] = [];
     await Promise.allSettled(targets.map(async (target) => {
-      const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
+      const response = await fetch(`${fcmBase()}/v1/projects/${account.project_id}/messages:send`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({ message: { token: target.token,
           notification: { title: title, body: body },
@@ -121,4 +123,88 @@ export async function sendBarberPush(shopId: number, barberId: number, message: 
   }
   if (sent) console.log(`FCM sent ${sent}/${targets.length} (shop ${shopId}, barber ${barberId})`);
   return { sent, devices: targets.length, configured: true, errors };
+}
+
+// ——— The platform owner's phones (Barber Mafia Admin app, cl.barbermafia.superadmin) ———
+// "Nueva barbería 💈" every time a shop signs up. Own Android channel (created by the /super page inside the
+// admin app): high importance, the same "venta" sound. Tokens in bm_super_devices, registered only from a
+// super-admin session (/api/super › registerDevice).
+export const SUPER_CHANNEL = "nuevas_barberias";
+const MAX_SUPER_DEVICES = 5;
+
+export async function registerSuperDevice(email: string, token: string, platform: string) {
+  if (!TOKEN.test(token)) return false;
+  await q(`insert into bm_super_devices (email, token, platform) values ($1,$2,$3)
+           on conflict (token) do update set email = excluded.email, platform = excluded.platform, updated_at = now()`, [email.toLowerCase(), token, platform.slice(0, 20) || "android"]);
+  await q(`delete from bm_super_devices where id in (select id from bm_super_devices order by updated_at desc offset ${MAX_SUPER_DEVICES})`);
+  return true;
+}
+export async function unregisterSuperDevice(token: string) {
+  if (!TOKEN.test(token)) return;
+  await q("delete from bm_super_devices where token = $1", [token]);
+}
+export async function superDeviceCount(email: string) {
+  const [row] = await q<{ n: number }>("select count(*)::int as n from bm_super_devices where email = $1", [email.toLowerCase()]);
+  return Number(row?.n ?? 0);
+}
+
+/** "Nueva barbería 💈" / "Barbería X · Los Ángeles · prueba 3 días". */
+export function newShopPush(shop: { id: number; name: string; city: string; slug: string; trialDays: number }) {
+  const body = [shop.name.trim() || shop.slug, shop.city.trim(), `prueba ${shop.trialDays} día${shop.trialDays === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  return { title: "Nueva barbería 💈", body, data: { shopId: String(shop.id), slug: shop.slug } };
+}
+
+/** Sends a notice to every registered phone of the super-admin (current SUPER email). Never throws. */
+export async function sendSuperPush(email: string, message: { title: string; body: string; data?: Record<string, string> }, kind = "new_shop") {
+  const account = serviceAccount();
+  if (!account) return { sent: 0, devices: 0, configured: false, errors: [] as string[] };
+  let targets: { id: number; token: string }[] = [];
+  try {
+    targets = await q<{ id: number; token: string }>("select id, token from bm_super_devices where email = $1", [email.toLowerCase()]);
+  } catch (error) {
+    console.error("FCM super devices read failed:", error instanceof Error ? error.message : error);
+    return { sent: 0, devices: 0, configured: true, errors: ["db"] };
+  }
+  if (!targets.length) return { sent: 0, devices: 0, configured: true, errors: [] as string[] };
+  let sent = 0;
+  const errors: string[] = [];
+  try {
+    const token = await accessToken(account);
+    const title = message.title.slice(0, 120);
+    const body = message.body.slice(0, 240);
+    const gone: number[] = [];
+    await Promise.allSettled(targets.map(async (target) => {
+      const response = await fetch(`${fcmBase()}/v1/projects/${account.project_id}/messages:send`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ message: { token: target.token,
+          notification: { title, body },
+          data: { kind, title, body, ...(message.data ?? {}) },
+          android: { priority: "high", ttl: "86400s", notification: { channel_id: SUPER_CHANNEL, sound: PUSH_SOUND, notification_priority: "PRIORITY_MAX", visibility: "PUBLIC", default_vibrate_timings: true } } } }),
+      });
+      if (response.ok) { sent += 1; return; }
+      const detail = (await response.json().catch(() => null)) as { error?: { status?: string; details?: { errorCode?: string }[] } } | null;
+      const code = detail?.error?.details?.find((d) => d.errorCode)?.errorCode || detail?.error?.status || String(response.status);
+      errors.push(code);
+      if (response.status === 404 || code === "UNREGISTERED" || code === "INVALID_ARGUMENT") gone.push(Number(target.id));
+      console.error(`FCM super send error: ${response.status} ${code}`);
+    }));
+    if (gone.length) await q("delete from bm_super_devices where id = any($1::int[])", [gone]);
+  } catch (error) {
+    console.error("FCM super error:", error instanceof Error ? error.message : error);
+    errors.push(error instanceof Error ? error.message.slice(0, 120) : "error");
+  }
+  if (sent) console.log(`FCM super sent ${sent}/${targets.length}`);
+  return { sent, devices: targets.length, configured: true, errors };
+}
+
+/** After a shop signs up: tell the platform owner. Reads the shop itself; never throws (sign-up never depends on it). */
+export async function notifyNewShop(shopId: number, email: string, trialDays: number) {
+  try {
+    const [shop] = await q<{ id: number; shop_name: string; city: string; slug: string }>("select id, shop_name, city, slug from bm_shops where id = $1", [shopId]);
+    if (!shop) return null;
+    return await sendSuperPush(email, newShopPush({ id: Number(shop.id), name: String(shop.shop_name), city: String(shop.city ?? ""), slug: String(shop.slug), trialDays }));
+  } catch (error) {
+    console.error("new shop push failed:", error instanceof Error ? error.message : error);
+    return null;
+  }
 }

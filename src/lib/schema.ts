@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -369,10 +369,33 @@ alter table bm_services add column if not exists clip text;
 alter table bm_shops add column if not exists theme_preset text;
 alter table bm_shops add column if not exists theme_accent text;
 alter table bm_shops add column if not exists theme_bg text;
-alter table bm_shops add column if not exists logo_id bigint references bm_images(id) on delete set null
+alter table bm_shops add column if not exists logo_id bigint references bm_images(id) on delete set null;
+-- v10: the platform owner's phones (Barber Mafia Admin app) for the "Nueva barbería" push. Registered only from a
+-- super-admin session (/api/super); email = the super-admin email at registration time.
+create table if not exists bm_super_devices (
+  id serial primary key,
+  email text not null,
+  token text not null unique,
+  platform text not null default 'android',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+-- v10: what the platform owner did from /super that cannot be undone (e.g. a shop deleted). No foreign key, so
+-- the entry outlives the shop it names.
+create table if not exists bm_admin_log (
+  id bigserial primary key,
+  at timestamptz not null default now(),
+  actor text not null,
+  action text not null,
+  shop_id int,
+  shop_slug text not null default '',
+  shop_name text not null default '',
+  detail jsonb not null default '{}'::jsonb
+);
+create index if not exists bm_admin_log_at on bm_admin_log (at desc)
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes", "bm_super_devices", "bm_admin_log"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");

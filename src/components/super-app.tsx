@@ -11,7 +11,9 @@ type Shop = {
   trialEndsAt: string | null; paidUntil: string | null; plan: string | null; mpStatus: string | null; nextChargeAt: string | null; barbers: number; bookings: number;
   lastPayment: { amount: number; status: string; paid_at: string; source: string; plan: string | null } | null; mrr: number;
 };
+type LogEntry = { id: number; at: string; actor: string; action: string; shopId: number | null; slug: string; name: string; detail: Record<string, unknown> };
 type Data = {
+  push?: { ready: boolean; devices: number }; log?: LogEntry[];
   shops: Shop[]; mrr: number; mrrText: string; received30d: number; receivedMonth?: number; receivedAllTime?: number; paymentsCount?: number; paymentsReady: boolean;
 };
 type Filter = "all" | "trial" | "active" | "suspended" | "exempt";
@@ -50,6 +52,7 @@ export default function SuperApp() {
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [load]);
   const pull = usePullToRefresh(load);
+  const native = useAdminPush(Boolean(data));
   const act = (body: Record<string, unknown>, done: string) => api("/api/super", body).then(() => { setToast(done); window.setTimeout(() => setToast(""), 2500); return load(); }).catch((e) => setToast(e instanceof Error ? e.message : "Algo falló."));
 
   const shops = useMemo(() => {
@@ -134,9 +137,21 @@ export default function SuperApp() {
         </div>
 
         <div className="pk-list">
-          {shops.map((s) => <ShopRow key={s.id} shop={s} act={act} />)}
+          {shops.map((s) => <ShopRow key={s.id} shop={s} act={act} reload={load} say={(t) => { setToast(t); window.setTimeout(() => setToast(""), 3500); }} />)}
           {!shops.length && <p className="pk-muted pk-empty">Ninguna barbería coincide.</p>}
         </div>
+        <PushCard push={data.push} native={native} say={(t) => { setToast(t); window.setTimeout(() => setToast(""), 3500); }} reload={load} />
+        {data.log && data.log.length > 0 && (
+          <details className="pk-card">
+            <summary>Registro de eliminaciones ({data.log.length})</summary>
+            <ul className="pk-log">
+              {data.log.map((l) => (
+                <li key={l.id}><b>{l.name}</b> (/{l.slug}, #{l.shopId}) · {new Date(l.at).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · {l.actor}
+                  {l.detail?.mpCancelled ? " · suscripción MP cancelada" : ""}{l.detail?.forcedWithMp ? " · ⚠ MP no se pudo cancelar" : ""}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         <details className="pk-card" style={{ marginTop: 16 }}>
           <summary>Antes de publicar: copiar de nuevo la barbería de demostración desde la app anterior</summary>
           <p className="pk-hint">Trae a la barbería 1 las reservas, barberos, servicios y datos que tiene hoy la app anterior (barber-mafia en producción). Las reservas de prueba hechas aquí para la barbería 1 se reemplazan.</p>
@@ -162,7 +177,7 @@ function summary(s: Shop) {
   return parts.filter(Boolean).join(" · ");
 }
 
-function ShopRow({ shop: s, act }: { shop: Shop; act: (body: Record<string, unknown>, done: string) => Promise<unknown> }) {
+function ShopRow({ shop: s, act, reload, say }: { shop: Shop; act: (body: Record<string, unknown>, done: string) => Promise<unknown>; reload: () => Promise<unknown>; say: (t: string) => void }) {
   const [plan, setPlan] = useState(s.plan || "mensual");
   const [days, setDays] = useState("7");
   const wa = s.whatsapp.replace(/\D/g, "");
@@ -215,8 +230,150 @@ function ShopRow({ shop: s, act }: { shop: Shop; act: (body: Record<string, unkn
             </div>
           </div>
         )}
+        {s.exempt || s.id === 1 ? <p className="pk-protected">🔒 Barbería protegida: no se puede eliminar.</p> : <DeleteShop shop={s} reload={reload} say={say} />}
       </div>
     </details>
+  );
+}
+
+type Preview = { id: number; slug: string; name: string; mpActive: boolean; mpStatus: string | null; paidAhead: boolean; paidUntil: string | null; plan: string | null;
+  counts: { barbers: number; services: number; bookings: number; clients: number; notes: number; walletPasses: number; payments: number; products: number; images: number } };
+
+/** "Eliminar barbería": loads what would be deleted, asks to type the slug, warns about a paid plan / MP subscription. */
+function DeleteShop({ shop: s, reload, say }: { shop: Shop; reload: () => Promise<unknown>; say: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [needForce, setNeedForce] = useState(false);
+  const norm2 = (t: string) => norm(t).trim();
+  const matches = typed.trim() !== "" && (norm2(typed) === norm2(s.slug) || norm2(typed) === norm2(s.name));
+  async function start() {
+    setOpen(true); setError(""); setTyped(""); setNeedForce(false);
+    try { setPreview((await api<{ preview: Preview }>(`/api/super?deletePreview=${s.id}`)).preview); } catch (e) { setError(e instanceof Error ? e.message : "No pudimos cargar."); }
+  }
+  async function run(force: boolean) {
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ mpCancelled?: boolean }>("/api/super", { action: "deleteShop", shopId: s.id, confirm: typed, forceMp: force });
+      say(`Barbería «${s.name}» eliminada${r.mpCancelled ? " · suscripción de Mercado Pago cancelada" : ""}`);
+      setOpen(false);
+      await reload();
+    } catch (e) {
+      if ((e as { status?: number }).status === 409) setNeedForce(true);
+      setError(e instanceof Error ? e.message : "No se pudo eliminar.");
+    }
+    setBusy(false);
+  }
+  if (!open) return <div className="pk-danger-zone"><button type="button" className="pk-btn small danger" onClick={() => void start()}>Eliminar barbería</button></div>;
+  const c = preview?.counts;
+  const paid = preview ? preview.mpActive || preview.paidAhead : s.mpStatus === "authorized";
+  return (
+    <div className="pk-danger-zone" role="group" aria-label={`Eliminar ${s.name}`}>
+      <strong>Eliminar «{s.name}» para siempre</strong>
+      <p className="pk-hint">Se borran la barbería y todos sus datos. No se puede deshacer.</p>
+      {c ? (
+        <ul>
+          <li>{c.barbers} barbero(s), {c.services} servicio(s), {c.products} producto(s)</li>
+          <li>{c.bookings} reserva(s) de {c.clients} cliente(s), {c.notes} nota(s) de clientes</li>
+          <li>{c.payments} pago(s) registrados, {c.images} imagen(es), {c.walletPasses} tarjeta(s) Wallet</li>
+          <li>Accesos del dueño y de sus barberos (dejan de funcionar)</li>
+        </ul>
+      ) : !error && <p className="pk-muted">Cargando…</p>}
+      {paid && (
+        <p className="pk-danger-warn">⚠ Tiene un plan pagado{preview?.paidUntil && preview.paidAhead ? ` hasta ${fmt(preview.paidUntil)}` : ""}{preview?.mpActive ? ` y una suscripción de Mercado Pago (${preview.mpStatus}). Se cancelará en Mercado Pago antes de borrar.` : "."} Lo ya pagado no se reembolsa automáticamente.</p>
+      )}
+      <label><span>Escribe <b>{s.slug}</b> para confirmar</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={s.slug} aria-label="Confirmar enlace de la barbería" />
+      </label>
+      {error && <p className="pk-error">{error}</p>}
+      <div className="pk-super-act">
+        <button type="button" className="pk-btn small ghost" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="button" className="pk-btn small danger" disabled={!matches || busy || !preview} onClick={() => void run(false)}>{busy ? "Eliminando…" : "Eliminar definitivamente"}</button>
+      </div>
+      {needForce && <button type="button" className="pk-btn small danger" disabled={!matches || busy} onClick={() => void run(true)}>Eliminar igual (la suscripción de MP podría seguir activa)</button>}
+    </div>
+  );
+}
+
+type NativePush = { available: boolean; state: "idle" | "asking" | "on" | "denied" | "error"; detail: string };
+
+/**
+ * Inside the Barber Mafia Admin app (Capacitor, plugins injected into this page): creates the "nuevas_barberias"
+ * channel (high importance, "venta" sound), asks for permission, registers with Firebase and sends the token
+ * to /api/super. In a normal browser it does nothing.
+ */
+function useAdminPush(signedIn: boolean): NativePush {
+  const [status, setStatus] = useState<NativePush>({ available: false, state: "idle", detail: "" });
+  const started = useRef(false);
+  useEffect(() => {
+    if (!signedIn || started.current || typeof window === "undefined") return;
+    type Plugin = Record<string, (...args: unknown[]) => Promise<unknown>> & { addListener: (event: string, cb: (v: unknown) => void) => unknown };
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: Record<string, Plugin> } }).Capacitor;
+    const push = cap?.Plugins?.PushNotifications;
+    const local = cap?.Plugins?.LocalNotifications;
+    // "BMPush/1" in the user agent = this APK was built with Firebase (without it register() must not run).
+    if (!cap?.isNativePlatform?.() || !push || !/BMPush\/1/.test(navigator.userAgent)) return;
+    started.current = true;
+    setStatus({ available: true, state: "asking", detail: "" });
+    const channel = { id: "nuevas_barberias", name: "Nuevas barberías (sonido de venta)", description: "Aviso con sonido cada vez que una barbería se registra", importance: 5, visibility: 1, vibration: true, sound: "venta.ogg", lights: true, lightColor: "#FF6A13" };
+    const make = local?.createChannel ? local : push.createChannel ? push : null;
+    push.addListener("registration", (t) => {
+      const token = (t as { value?: string })?.value ?? "";
+      try { localStorage.setItem("bmAdminPushToken", token); } catch {}
+      api("/api/super", { action: "registerDevice", token, platform: "android" })
+        .then(() => setStatus({ available: true, state: "on", detail: "" }))
+        .catch((e) => setStatus({ available: true, state: "error", detail: e instanceof Error ? e.message : "No se pudo guardar el teléfono." }));
+    });
+    push.addListener("registrationError", (e) => setStatus({ available: true, state: "error", detail: String((e as { error?: string })?.error ?? "Firebase no respondió") }));
+    // In the foreground Android does not show the push itself: show it as a local notification on the same channel.
+    push.addListener("pushNotificationReceived", (n) => {
+      const msg = n as { title?: string; body?: string; data?: Record<string, string> };
+      const title = msg.title || msg.data?.title || "Nueva barbería 💈";
+      const body = msg.body || msg.data?.body || "";
+      if (local?.schedule) void local.schedule({ notifications: [{ id: Math.floor(Date.now() % 2_000_000_000), title, body, autoCancel: true, channelId: "nuevas_barberias", sound: "venta.ogg" }] }).catch(() => undefined);
+    });
+    void (async () => {
+      try {
+        if (make) await make.createChannel(channel).catch(() => undefined);
+        let perm = (await push.checkPermissions()) as { receive?: string };
+        if (perm.receive !== "granted") perm = (await push.requestPermissions()) as { receive?: string };
+        if (perm.receive !== "granted") { setStatus({ available: true, state: "denied", detail: "" }); return; }
+        if (local?.requestPermissions) await local.requestPermissions().catch(() => undefined);
+        await push.register();
+      } catch (e) {
+        setStatus({ available: true, state: "error", detail: e instanceof Error ? e.message : "No se pudo activar." });
+      }
+    })();
+  }, [signedIn]);
+  return status;
+}
+
+/** "Avisos de nuevas barberías": state of this phone and a test button. */
+function PushCard({ push, native, say, reload }: { push?: { ready: boolean; devices: number }; native: NativePush; say: (t: string) => void; reload: () => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false);
+  if (!push) return null;
+  const phone = native.available
+    ? native.state === "on" ? "Este teléfono recibe los avisos ✓" : native.state === "denied" ? "Permiso de notificaciones negado: actívalo en Ajustes › Apps › Barber Mafia Admin › Notificaciones." : native.state === "error" ? `No se pudo activar en este teléfono (${native.detail}).` : "Activando avisos en este teléfono…"
+    : "Ábrelo desde la app Barber Mafia Admin (1.1 o superior) para recibir los avisos en tu celular.";
+  return (
+    <section className="pk-card pk-push-card" aria-label="Avisos de nuevas barberías">
+      <strong>Avisos de nuevas barberías 💈</strong>
+      <p className="pk-hint">Cada vez que una barbería se registra y empieza su prueba de 3 días te llega una notificación con sonido de venta.</p>
+      <p className="pk-muted">{phone}</p>
+      <p className="pk-muted">{push.ready ? `${push.devices} teléfono(s) registrado(s).` : "Push no configurado en este ambiente (falta FIREBASE_SERVICE_ACCOUNT)."}</p>
+      {push.ready && push.devices > 0 && (
+        <div className="pk-row-inline">
+          <button type="button" className="pk-btn small ghost" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try { const r = await api<{ sent: number; devices: number }>("/api/super", { action: "testPush" }); say(`Aviso de prueba enviado a ${r.sent} de ${r.devices} teléfono(s)`); await reload(); }
+            catch (e) { say(e instanceof Error ? e.message : "No se pudo enviar."); }
+            setBusy(false);
+          }}>Enviar aviso de prueba</button>
+        </div>
+      )}
+    </section>
   );
 }
 

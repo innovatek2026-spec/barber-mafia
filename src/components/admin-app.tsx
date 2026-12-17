@@ -18,6 +18,7 @@ import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from
 import { LogoSettings, ThemeSettings } from "./brand-settings";
 import { ShopBadge } from "./shop-badge";
 import type { CSSProperties } from "react";
+import { barberAppRequestLink } from "@/lib/platform";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; look?: ShopLook; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
@@ -269,7 +270,20 @@ function Onboarding({ data, link, go }: { data: Data; link: string; go: (t: Tab)
       <strong>Tu página de reservas</strong>
       <div className="pk-wa-copy"><code>{link}</code><button type="button" className="pk-btn small ghost" onClick={() => { void navigator.clipboard?.writeText(link).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1800); }); }}>{copied ? "Copiado" : "Copiar"}</button></div>
       <ul>{steps.map((s) => <li key={s.text} className={s.done ? "done" : ""}><button type="button" className="pk-link" onClick={() => go(s.tab)}>{s.done ? "✓" : "○"} {s.text}</button></li>)}</ul>
+      <BarberAppRequest shopName={data.settings.shopName} slug={data.settings.slug} />
     </section>
+  );
+}
+
+/** "Solicita la app para tus barberos aquí": opens the platform's WhatsApp (outside the panel/app) with the shop's details. */
+function BarberAppRequest({ shopName, slug }: { shopName: string; slug: string }) {
+  const href = barberAppRequestLink(shopName, slug);
+  if (!href) return null;
+  return (
+    <div className="pk-app-request" data-testid="barber-app-request">
+      <div><strong>App para tus barberos</strong><small>Agenda, avisos con sonido de cada reserva y confirmación por WhatsApp, en el celular de cada barbero.</small></div>
+      <a className="pk-btn wa" href={href} target="_blank" rel="noopener noreferrer">Solicita la app para tus barberos aquí</a>
+    </div>
   );
 }
 
@@ -442,6 +456,7 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
           </article>
         ))}
       </div>
+      <div className="pk-card"><BarberAppRequest shopName={data.settings.shopName} slug={data.settings.slug} /></div>
       {full ? (
         <div className="pk-card pk-limit-card">
           <strong>Tu plan {limit?.plan} es para {limit?.max} barbero</strong>

@@ -28,6 +28,13 @@ openssl pkey -in "$TMP/wallet-key.pem" -pubout -out "$TMP/wallet-pub.pem"
 node scripts/test/mock-wallet.mjs "$WALLETPORT" "$TMP/wallet-pub.pem" "$WALLET_ISSUER" > "$TMP/wallet.log" 2>&1 &
 export GOOGLE_WALLET_ISSUER_ID="$WALLET_ISSUER" GOOGLE_WALLET_API_BASE="http://127.0.0.1:${WALLETPORT}/walletobjects/v1" GOOGLE_OAUTH_TOKEN_URL="http://127.0.0.1:${WALLETPORT}/token"
 export GOOGLE_WALLET_SERVICE_ACCOUNT="$(node -e 'console.log(JSON.stringify({type:"service_account",client_email:"wallet-test@local.iam.gserviceaccount.com",private_key:require("fs").readFileSync(process.argv[1],"utf8")}))' "$TMP/wallet-key.pem")"
+# Fake Firebase (OAuth + FCM HTTP v1) with a throwaway service-account key: platform owner's "Nueva barbería" push.
+FCMPORT=${FCMPORT:-3996}; export FCM_LOG="$TMP/fcm.jsonl"; touch "$FCM_LOG"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$TMP/fcm-key.pem" 2>/dev/null
+node scripts/test/mock-fcm.mjs "$FCMPORT" "$FCM_LOG" > "$TMP/fcm.log" 2>&1 &
+export FCM_API_BASE="http://127.0.0.1:${FCMPORT}" FCM_TOKEN_URL="http://127.0.0.1:${FCMPORT}/token"
+export FIREBASE_SERVICE_ACCOUNT="$(node -e 'console.log(JSON.stringify({type:"service_account",project_id:"bm-local-test",client_email:"fcm-test@local.iam.gserviceaccount.com",private_key:require("fs").readFileSync(process.argv[1],"utf8")}))' "$TMP/fcm-key.pem")"
+rm -f "$TMP/fcm-key.pem"
 # The app, with the Meta credentials present (like the Vercel preview) and the central bot switch given as $1.
 start_app() {
   ps -eo pid,args | grep -E "next-server|next start -p ${APPPORT}" | grep -v grep | awk '{print $1}' | xargs -r kill 2>/dev/null || true
@@ -51,6 +58,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WA_SENT="$TMP/sent
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" node scripts/test/clips-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Colores y logo por barbería: contrast rules, palettes, saving, public pages/panels, logo upload, Wallet.
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" node scripts/test/tema-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Super-admin: "Nueva barbería 💈" push (fake FCM), "Eliminar barbería", owner card "Solicita la app para tus barberos".
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" FCM_LOG="$FCM_LOG" SUPER_EMAIL=cristian.chavarria26@gmail.com SUPER_PASSWORD="$SUPER_PASSWORD" node scripts/test/super-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

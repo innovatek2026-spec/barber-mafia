@@ -6,6 +6,8 @@ import { mpReady } from "@/lib/mercadopago";
 import { getShop } from "@/lib/shop";
 import { resyncLegacyShop } from "@/lib/schema";
 import { superEmail } from "@/lib/platform";
+import { fcmReady, registerSuperDevice, sendSuperPush, superDeviceCount, unregisterSuperDevice } from "@/lib/push";
+import { adminLog, deleteShop, shopDeletionPreview } from "@/lib/super-admin";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +19,15 @@ async function isSuper() {
   return Boolean(shop && shop.ownerEmail.toLowerCase() === superEmail());
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!(await isSuper())) return fail("Solo para el administrador de la plataforma.", 403);
-  return ok({ ...(await superOverview()), paymentsReady: mpReady() });
+  const preview = int(new URL(request.url).searchParams.get("deletePreview"));
+  if (preview) {
+    const shop = await shopDeletionPreview(preview);
+    return shop ? ok({ preview: shop }) : fail("Esa barbería ya no existe.", 404);
+  }
+  const [overview, devices, log] = await Promise.all([superOverview(), superDeviceCount(superEmail()), adminLog(20)]);
+  return ok({ ...overview, paymentsReady: mpReady(), push: { ready: fcmReady(), devices }, log });
 }
 
 export async function POST(request: Request) {
@@ -31,6 +39,25 @@ export async function POST(request: Request) {
     case "setStatus": result = await superSetStatus(shopId, String(body.status)); break;
     case "extendTrial": result = await superExtendTrial(shopId, body.days); break;
     case "markPaid": result = await superMarkPaid(shopId, body.plan, body.amount, body.note); break;
+    // ——— Barber Mafia Admin app: this phone gets "Nueva barbería 💈" ———
+    case "registerDevice": {
+      const done = await registerSuperDevice(superEmail(), String(body.token ?? ""), String(body.platform ?? "android"));
+      if (!done) return fail("Token no válido.");
+      return ok({ push: fcmReady(), devices: await superDeviceCount(superEmail()) });
+    }
+    case "unregisterDevice":
+      await unregisterSuperDevice(String(body.token ?? ""));
+      return ok();
+    case "testPush": {
+      if (!fcmReady()) return fail("El push no está configurado en este ambiente (falta FIREBASE_SERVICE_ACCOUNT).", 503);
+      const sent = await sendSuperPush(superEmail(), { title: "Nueva barbería 💈", body: "Prueba · así te llegará el aviso de cada barbería nueva" }, "test");
+      return ok({ sent: sent.sent, devices: sent.devices, errors: sent.errors });
+    }
+    case "deleteShop": {
+      const done = await deleteShop(shopId, { confirm: body.confirm, forceMp: body.forceMp, actor: superEmail() });
+      if (!done.ok) return Response.json({ error: done.error, mpActive: done.mpActive ?? false }, { status: done.status ?? 400, headers: { "Cache-Control": "no-store" } });
+      return ok({ mpCancelled: done.mpCancelled, log: done.log });
+    }
     case "resyncDemo": {
       // Copies again what the old single-shop app holds into shop 1 (run right before going live).
       result = await withClient((client) => resyncLegacyShop(client));

@@ -48,4 +48,53 @@ VERSION_NAME=$(node -p "require('./admin.config.json').version || '1.0'")
 VERSION_CODE=$(node -p "require('./admin.config.json').versionCode || 1")
 sed -i -E "s/versionCode [0-9]+/versionCode $VERSION_CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION_NAME\"/" "$GRADLE"
 grep -n "versionCode\|versionName" "$GRADLE"
+# 4. Firebase (native push "Nueva barbería 💈"): the app module applies the google-services plugin only when
+#    this file exists.
+MANIFEST="android/app/src/main/AndroidManifest.xml"
+if [ -f google-services.json ]; then
+  cp google-services.json android/app/google-services.json
+  echo "google-services.json added: native push ON."
+  grep -q "default_notification_channel_id" "$MANIFEST" || sed -i 's#</application>#    <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="nuevas_barberias" />\n    </application>#' "$MANIFEST"
+  grep -q "nuevas_barberias" "$MANIFEST" || { echo "Could not add the default notification channel to $MANIFEST" >&2; exit 1; }
+else
+  rm -f android/app/google-services.json
+  echo "No google-services.json: native push OFF."
+fi
+
+# 5. "venta" cash-register sound (same file as the barbers' app, mobile/res/raw/venta.ogg) for the
+#    "nuevas_barberias" channel, kept even if resource shrinking is ever turned on.
+mkdir -p "$RES/raw"
+cp res/raw/venta.ogg "$RES/raw/venta.ogg"
+cat > "$RES/raw/keep.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/venta" />
+XML
+
+# 6. Stable signing key, so every new APK installs as an UPDATE of the previous one (same package, higher
+#    versionCode, same key). CI writes signing/bm-admin.p12 + BM_KEYSTORE_PASSWORD (secret ADMIN_SIGNING_JSON or
+#    the workflow input signing_url). Without it Gradle uses the runner's throwaway debug key, and a phone with an
+#    APK signed by another key refuses the update ("App not installed": uninstall first).
+if [ -f signing/bm-admin.p12 ] && [ -n "${BM_KEYSTORE_PASSWORD:-}" ]; then
+  cat >> "$GRADLE" <<'GRADLE'
+
+// Barber Mafia Admin: stable key for the debug APK (see scripts/prepare-android.sh, step 6).
+android {
+    signingConfigs {
+        bmStable {
+            storeFile file("../../signing/bm-admin.p12")
+            storeType "pkcs12"
+            storePassword System.getenv("BM_KEYSTORE_PASSWORD")
+            keyAlias "bmadmin"
+            keyPassword System.getenv("BM_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.bmStable }
+    }
+}
+GRADLE
+  echo "Signing: stable key (signing/bm-admin.p12)."
+else
+  echo "Signing: runner's throwaway debug key (an installed APK with another key cannot be updated in place)."
+fi
 echo "Android project prepared."

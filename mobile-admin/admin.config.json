@@ -3,6 +3,6 @@
   "appName": "Barber Mafia Admin",
   "serverBase": "https://barber-mafia.vercel.app",
   "path": "/super",
-  "version": "1.0",
-  "versionCode": 1
+  "version": "1.1",
+  "versionCode": 2
 }

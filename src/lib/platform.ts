@@ -20,3 +20,14 @@ export const platformWaLink = () => {
   const digits = PLATFORM_WHATSAPP.replace(/\D/g, "");
   return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(PLATFORM_WHATSAPP_TEXT)}` : "";
 };
+
+/** Text an owner sends to ask for the barbers' Android app (owner panel › "Solicita la app para tus barberos aquí"). */
+export function barberAppRequestText(shopName: string, slug: string) {
+  const name = shopName.trim() || "mi barbería";
+  return `Hola, soy de la barbería ${name} (${slug}). Quiero la app para mis barberos.`;
+}
+/** wa.me link to the platform's WhatsApp with that text, or "" when no number is set. Opens outside the app. */
+export function barberAppRequestLink(shopName: string, slug: string) {
+  const digits = PLATFORM_WHATSAPP.replace(/\D/g, "");
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(barberAppRequestText(shopName, slug))}` : "";
+}

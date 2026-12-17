@@ -12,14 +12,20 @@
   },
   "android": {
     "allowMixedContent": false,
-    "appendUserAgent": "BarberMafiaAdmin/1.0"
+    "appendUserAgent": "BarberMafiaAdmin/1.1"
   },
   "plugins": {
+    "PushNotifications": {
+      "presentationOptions": []
+    },
+    "LocalNotifications": {
+      "iconColor": "#ff6a13"
+    },
     "BarberMafiaAdmin": {
       "serverBase": "https://barber-mafia-saas.vercel.app",
       "path": "/super",
-      "version": "1.0",
-      "versionCode": 1
+      "version": "1.1",
+      "versionCode": 2
     }
   }
 }

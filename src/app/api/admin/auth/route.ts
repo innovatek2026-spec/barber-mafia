@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { clearSession, readSession, setSession } from "@/lib/auth";
 import { startTrial } from "@/lib/billing";
 import { q, tx } from "@/lib/db";
@@ -7,6 +8,8 @@ import { checkOwnerCode, isEmail, maskEmail, sendOwnerCode } from "@/lib/owner";
 import { checkPassword, hashPassword } from "@/lib/passwords";
 import { guarded } from "@/lib/ratelimit";
 import { superEmail } from "@/lib/platform";
+import { TRIAL_DAYS } from "@/lib/plans";
+import { notifyNewShop } from "@/lib/push";
 import { freeSlug, getShop, getShopByOwnerEmail } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
@@ -103,6 +106,9 @@ export async function POST(request: Request) {
           return id;
         });
         await setSession({ role: "owner", id: shopId, sa: false });
+        // "Nueva barbería 💈" on the platform owner's phone (Barber Mafia Admin app). After the response, and
+        // notifyNewShop never throws: a push problem can never break a sign-up.
+        try { after(() => notifyNewShop(shopId, superEmail(), TRIAL_DAYS).then(() => undefined)); } catch (error) { console.error("new shop push not scheduled", error); }
         let verifySent = false;
         if (mailReady()) {
           try { await sendOwnerCode(email, shopName, "verify"); verifySent = true; } catch (error) { console.error("verify code failed", error); }

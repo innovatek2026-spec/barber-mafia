@@ -583,3 +583,20 @@ body:has(.pk){background:#0d1119}
 .bs-zoom input{flex:1;accent-color:var(--a)}
 .bs-fill{margin-bottom:12px;align-items:center}
 @media(max-width:380px){.bs-palettes{grid-template-columns:repeat(2,1fr)}}
+/* Owner panel: "Solicita la app para tus barberos aquí" (wa.me to the platform, opens outside) */
+.pk-app-request{display:grid;gap:10px;margin-top:12px;padding:12px;border:1px solid rgba(37,211,102,.45);border-radius:8px;background:rgba(37,211,102,.08)}
+.pk-card>.pk-app-request:first-child{margin-top:0}
+.pk-app-request strong{display:block}
+.pk-app-request small{display:block;color:var(--soft);margin-top:2px;line-height:1.35}
+.pk-btn.wa{background:#25d366;color:#06140b;text-decoration:none;text-align:center;font-style:normal}
+/* /super: borrar barbería + avisos */
+.pk-danger-zone{margin-top:14px;padding-top:12px;border-top:1px dashed rgba(255,90,90,.45);display:grid;gap:8px}
+.pk-danger-zone .pk-btn.danger{background:#d93a3a;color:#fff}
+.pk-danger-zone .pk-btn.danger:disabled{opacity:.45}
+.pk-danger-zone input{width:100%}
+.pk-danger-zone ul{margin:0;padding-left:18px;line-height:1.45}
+.pk-danger-warn{background:rgba(255,170,0,.12);border:1px solid rgba(255,170,0,.5);border-radius:6px;padding:8px 10px}
+.pk-protected{color:var(--soft);font-size:.9em;margin-top:10px}
+.pk-push-card{display:grid;gap:8px}
+.pk-push-card .pk-row-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pk-log{margin:8px 0 0;padding-left:18px;line-height:1.5;font-size:13px;color:var(--soft)}

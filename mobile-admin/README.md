@@ -12,7 +12,7 @@ App Android del dueño de la plataforma: abre el panel `/super` (todas las barbe
   Solo si el APK se compiló con un google-services.json que incluya `cl.barbermafia.superadmin` (la app lo anuncia
   con `BMPush/1` en el user agent).
 - **Dirección del servidor: una sola constante**, `serverBase` en `admin.config.json`
-  (hoy la preview `https://barber-mafia-saas.vercel.app`; para producción cambiar a `https://barber-mafia.vercel.app`
+  (desde 1.2 producción `https://barber-mafia.vercel.app`; para probar la preview usar `https://barber-mafia-saas.vercel.app`
   y subir `version`/`versionCode`). `npm run config` regenera `capacitor.config.json` y `www/config.js`.
   Para una sola compilación: input `server_url` del workflow (env `BM_SERVER_URL`).
 - Dentro de la app solo navega el host del servidor. `mailto:`, `tel:`, `wa.me`, Mercado Pago y cualquier otro sitio

@@ -47,6 +47,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http:
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" node scripts/test/clientes-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Sello verificado con código (fake Graph API for the WhatsApp send) + agenda sin realizadas (view only).
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WA_SENT="$TMP/sent.jsonl" node scripts/test/sello-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Biblioteca de clips de referencia: default by name, static files, per-service choice through /api/admin.
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" node scripts/test/clips-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

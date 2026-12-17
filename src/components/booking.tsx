@@ -10,6 +10,7 @@ import type { PublicBarber, PublicService, PublicSettings } from "@/lib/types";
 import { LegalLinks, LegalNotice } from "@/components/legal";
 import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
+import { clipById, clipSrc } from "@/lib/clips";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
@@ -64,6 +65,46 @@ function Chip({ barber, label, onChange }: { barber: PublicBarber; label: string
   );
 }
 
+/** prefers-reduced-motion: reduce → show the clip's poster instead of the moving video. */
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!media) return;
+    const update = () => setReduced(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
+  return reduced;
+}
+
+/** The selected service's reference clip (muted loop) — loads and plays only while its card is open. */
+function ServiceClip({ clip, selected, reduced }: { clip: string; selected: boolean; reduced: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  const src = clipSrc(clip);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || failed || reduced) return;
+    if (selected) {
+      video.muted = true;
+      if (video.preload !== "auto") { video.preload = "auto"; video.load(); }
+      const playing = video.play();
+      if (playing) playing.catch(() => undefined); // autoplay refused (data saver): the poster stays
+    } else video.pause();
+  }, [selected, failed, reduced]);
+  // eslint-disable-next-line @next/next/no-img-element
+  if (failed || reduced) return <img src={src.poster} alt="" width={900} height={500} />;
+  return (
+    <video ref={ref} className="mf-service-clip" poster={src.poster} muted loop playsInline autoPlay={selected} preload="none" width={900} height={500}
+      aria-hidden="true" disablePictureInPicture disableRemotePlayback onError={() => setFailed(true)}>
+      <source src={src.webm} type="video/webm" onError={() => undefined} />
+      <source src={src.mp4} type="video/mp4" onError={() => setFailed(true)} />
+    </video>
+  );
+}
+
 function CtaButton({ children, disabled, onClick, busy, done }: { children: React.ReactNode; disabled?: boolean; onClick?: () => void; busy?: boolean; done?: boolean }) {
   return (
     <button type="button" className={`mf-cta ${busy ? "is-busy" : ""} ${done ? "is-done" : ""}`} disabled={disabled} onClick={onClick}>
@@ -75,6 +116,7 @@ function CtaButton({ children, disabled, onClick, busy, done }: { children: Reac
 
 export default function Booking({ settings, services, barbers, today, closedDays, preset }: Props) {
   const shopName = settings.shopName;
+  const reducedMotion = useReducedMotion();
   const presetIndex = Math.max(0, barbers.findIndex((b) => b.id === preset.barberId));
   const [step, setStep] = useState<Step>("barber");
   const [index, setIndex] = useState(presetIndex);
@@ -326,6 +368,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           <div className="mf-services" role="radiogroup" aria-label="Servicios">
             {services.map((item, i) => {
               const selected = item.id === serviceId;
+              const clipInfo = clipById(item.clip);
               return (
                 <div key={item.id} className={`mf-service ${selected ? "selected" : ""}`} style={{ "--i": i } as CSSProperties}>
                   <button type="button" role="radio" aria-checked={selected} onClick={() => { setServiceId(item.id); setTime(""); setSlots(null); }}>
@@ -333,12 +376,13 @@ export default function Booking({ settings, services, barbers, today, closedDays
                     <span className="mf-service-text"><strong>{upper(item.name)}</strong>{item.description && <small>{item.description}</small>}</span>
                     <span className="mf-service-price"><strong>{formatPrice(item.price)}</strong><small>{duration(item.duration)}</small></span>
                   </button>
-                  {item.photo && (
-                    <div className="mf-service-photo" aria-hidden={!selected}>
+                  {(clipInfo || item.photo) && (
+                    <div className={`mf-service-photo ${clipInfo ? "has-clip" : ""}`} aria-hidden={!selected}>
                       <div>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.photo} alt="" width={900} height={500} />
-                        {item.caption && <span><i />{upper(item.caption)}</span>}
+                        {clipInfo
+                          ? <ServiceClip clip={clipInfo.id} selected={selected} reduced={reducedMotion} />
+                          : /* eslint-disable-next-line @next/next/no-img-element */ <img src={item.photo} alt="" width={900} height={500} />}
+                        {(item.caption || clipInfo) && <span><i />{upper(item.caption || clipInfo?.label || "")}</span>}
                       </div>
                     </div>
                   )}

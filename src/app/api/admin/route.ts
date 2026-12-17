@@ -2,6 +2,7 @@ import { barberLimitError, billingInfo, cancelSubscription, startCheckout, syncS
 import { cashReport, completeBooking, deleteProduct, earningsData, listProducts, looseSale, lostClients, markInvited, rewardPhones, saveProduct, saveStamps, setCommission } from "@/lib/caja";
 import { connectMp, depositStatus, disconnectMp, expireHolds, saveDepositConfig, ShopMpError } from "@/lib/deposit";
 import { clearSession } from "@/lib/auth";
+import { clipChoice } from "@/lib/clips";
 import { cleanSchedule, getBarbers, getBlocks, getBookings, getServices } from "@/lib/data";
 import { q, tx } from "@/lib/db";
 import { ownerContext } from "@/lib/guard";
@@ -181,12 +182,12 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       if (name.length < 2) return "Escribe el nombre del servicio.";
       if (!(price >= 0 && price <= 10_000_000)) return "Revisa el precio.";
       if (!(duration >= 5 && duration <= 600)) return "La duración debe estar entre 5 y 600 minutos.";
-      const values = [name, text(body.description, 140), price, duration, await ownImage(shopId, body.photoId), text(body.caption, 60), body.active !== false];
+      const values = [name, text(body.description, 140), price, duration, await ownImage(shopId, body.photoId), text(body.caption, 60), body.active !== false, clipChoice(body.clip)];
       if (id) {
-        const rows = await q("update bm_services set name=$1, description=$2, price=$3, duration=$4, photo_id=$5, caption=$6, active=$7 where id=$8 and shop_id=$9 and not deleted returning id", [...values, id, shopId]);
+        const rows = await q("update bm_services set name=$1, description=$2, price=$3, duration=$4, photo_id=$5, caption=$6, active=$7, clip=$8 where id=$9 and shop_id=$10 and not deleted returning id", [...values, id, shopId]);
         if (!rows.length) return "Ese servicio no existe.";
       } else {
-        await q("insert into bm_services (name, description, price, duration, photo_id, caption, active, shop_id, sort) values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(sort),0)+1 from bm_services where shop_id=$8))", [...values, shopId]);
+        await q("insert into bm_services (name, description, price, duration, photo_id, caption, active, clip, shop_id, sort) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,(select coalesce(max(sort),0)+1 from bm_services where shop_id=$9))", [...values, shopId]);
       }
       return null;
     }

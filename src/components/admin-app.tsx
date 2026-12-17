@@ -12,6 +12,7 @@ import type { Barber, Block, Booking, Product, Schedule, Service, Settings } fro
 import { CashView, DepositSettings, InstagramCard, StampsSettings, type DepositInfo } from "./caja-ui";
 import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
+import { CLIP_NONE, CLIPS, clipById, clipSrc, defaultClipFor, effectiveClip } from "@/lib/clips";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
 
@@ -449,12 +450,40 @@ function BarbersTab({ data, act, safe }: { data: Data; act: (b: Record<string, u
   );
 }
 
-type ServiceForm = { id: number; name: string; description: string; price: string; duration: string; photoId: number | null; photo: string; caption: string; active: boolean };
+type ServiceForm = { id: number; name: string; description: string; price: string; duration: string; photoId: number | null; photo: string; caption: string; active: boolean; clip: string };
+
+/** "Clip de referencia": automatic (by the name), one clip of the shared library, or none (the photo shows). */
+function ClipPicker({ value, name, photo, onChange }: { value: string; name: string; photo: string; onChange: (v: string) => void }) {
+  const auto = defaultClipFor(name);
+  const shown = value === CLIP_NONE ? null : value ? clipById(value)?.id ?? null : auto;
+  const autoInfo = clipById(auto);
+  const tile = (key: string, label: string, poster: string | null, small?: string) => (
+    <button key={key} type="button" role="radio" aria-checked={value === key} className={`pk-clip ${value === key ? "on" : ""}`} onClick={() => onChange(key)}>
+      <span className="pk-clip-img">{poster ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={poster} alt="" loading="lazy" /> : <Camera size={18} />}</span>
+      <span className="pk-clip-name">{label}{small && <small>{small}</small>}</span>
+    </button>
+  );
+  return (
+    <div className="pk-clips">
+      <div className="pk-clip-preview">
+        {shown ? (
+          <video key={shown} src={clipSrc(shown).mp4} poster={clipSrc(shown).poster} muted loop playsInline autoPlay preload="auto" aria-label={`Vista previa: ${clipById(shown)?.name}`} />
+        ) : photo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={photo} alt="" /> : <span>Sin clip ni foto: solo se mostrará el nombre.</span>}
+        {shown && <b>{clipById(shown)?.label}</b>}
+      </div>
+      <div className="pk-clip-grid" role="radiogroup" aria-label="Clip de referencia">
+        {tile("", "Automático", autoInfo ? clipSrc(autoInfo.id).poster : null, autoInfo ? `Según el nombre: ${autoInfo.name}` : "Sin coincidencia: usa la foto")}
+        {CLIPS.map((c) => tile(c.id, c.name, clipSrc(c.id).poster))}
+        {tile(CLIP_NONE, "Sin clip / usar foto", photo || null)}
+      </div>
+    </div>
+  );
+}
 function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
   const [edit, setEdit] = useState<ServiceForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const open = (s?: Service) => { setError(""); setEdit(s ? { ...s, price: String(s.price), duration: String(s.duration) } : { id: 0, name: "", description: "", price: "", duration: "30", photoId: null, photo: "", caption: "", active: true }); window.scrollTo({ top: 0 }); };
+  const open = (s?: Service) => { setError(""); setEdit(s ? { ...s, price: String(s.price), duration: String(s.duration), clip: s.clip ?? "" } : { id: 0, name: "", description: "", price: "", duration: "30", photoId: null, photo: "", caption: "", active: true, clip: "" }); window.scrollTo({ top: 0 }); };
   async function save() {
     if (!edit) return;
     setBusy(true); setError("");
@@ -474,9 +503,12 @@ function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, 
             <label>Duración (min)<input inputMode="numeric" value={edit.duration} onChange={(e) => setEdit({ ...edit, duration: e.target.value.replace(/\D/g, "") })} placeholder="45" /></label>
           </div>
           <label className="pk-inline"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> Activo (aparece para reservar)</label>
-          <h3 className="pk-sub">Foto (se muestra al elegirlo)</h3>
+          <h3 className="pk-sub">Clip de referencia (se muestra al elegirlo)</h3>
+          <p className="pk-hint">Un video corto del corte que el cliente ve al tocar el servicio. Toca uno para verlo.</p>
+          <ClipPicker value={edit.clip} name={edit.name} photo={edit.photo} onChange={(clip) => setEdit({ ...edit, clip })} />
+          <h3 className="pk-sub">Foto (si eliges «Sin clip / usar foto»)</h3>
           <PhotoField url={edit.photo} round={false} onChange={(v) => setEdit({ ...edit, photoId: v?.id ?? null, photo: v?.url ?? "" })} />
-          <label>Texto sobre la foto<input value={edit.caption} maxLength={60} onChange={(e) => setEdit({ ...edit, caption: e.target.value })} placeholder="Ej: Degradado a máquina" /></label>
+          <label>Texto sobre el clip o la foto<input value={edit.caption} maxLength={60} onChange={(e) => setEdit({ ...edit, caption: e.target.value })} placeholder={`Ej: ${clipById(effectiveClip(edit.clip || null, edit.name))?.label.toLowerCase().replace(/^./, (c) => c.toUpperCase()) ?? "Degradado a máquina"}`} /></label>
         </div>
         {error && <p className="pk-error">{error}</p>}
         <div className="pk-actions">
@@ -491,8 +523,10 @@ function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, 
       <div className="pk-list">
         {data.services.map((s, i) => (
           <article key={s.id} className={`pk-row ${s.active ? "" : "inactive"}`}>
-            <div className="pk-photo small wide">{s.photo ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={s.photo} alt="" /> : <Camera size={18} />}</div>
-            <div className="pk-row-main"><strong>{s.name}</strong><small>{price(s.price)} · {s.duration} min{!s.active ? " · inactivo" : ""}</small></div>
+            {(() => { const clip = effectiveClip(s.clip, s.name); const img = clip ? clipSrc(clip).poster : s.photo; return (
+              <div className="pk-photo small wide">{img ? /* eslint-disable-next-line @next/next/no-img-element */ <img src={img} alt="" /> : <Camera size={18} />}</div>
+            ); })()}
+            <div className="pk-row-main"><strong>{s.name}</strong><small>{price(s.price)} · {s.duration} min{!s.active ? " · inactivo" : ""}{(() => { const c = clipById(effectiveClip(s.clip, s.name)); return c ? ` · 🎬 ${c.name}` : ""; })()}</small></div>
             <div className="pk-row-actions">
               <button type="button" className="pk-icon" disabled={i === 0} aria-label="Subir" onClick={() => safe({ action: "move", kind: "service", id: s.id, delta: -1 }, "Orden actualizado")}><ArrowUp size={16} /></button>
               <button type="button" className="pk-icon" disabled={i === data.services.length - 1} aria-label="Bajar" onClick={() => safe({ action: "move", kind: "service", id: s.id, delta: 1 }, "Orden actualizado")}><ArrowDown size={16} /></button>

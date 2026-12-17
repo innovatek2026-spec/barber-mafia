@@ -8,7 +8,8 @@ export type Settings = { id: number; slug: string; shopName: string; tagline: st
 export type DepositMode = "off" | "fixed" | "percent";
 export type PayMethod = "efectivo" | "transferencia" | "tarjeta" | "otro";
 export type Barber = { id: number; shopId: number; name: string; specialty: string; bio: string; photo: string; photoId: number | null; sort: number; active: boolean; schedule: Schedule; email: string; phone: string; hasLogin: boolean; commission: number };
-export type Service = { id: number; name: string; description: string; price: number; duration: number; photo: string; photoId: number | null; caption: string; sort: number; active: boolean };
+export type Service = { id: number; name: string; description: string; price: number; duration: number; photo: string; photoId: number | null; caption: string; sort: number; active: boolean;
+  /** Clip de referencia as stored: null = automatic (by name), "none" = use the photo, or a library clip id (src/lib/clips.ts). */ clip: string | null };
 export type Block = { id: number; barberId: number | null; startDate: string; endDate: string; startTime: string | null; endTime: string | null; reason: string };
 export type Booking = {
   id: number; barberId: number; serviceId: number | null; barberName: string; serviceName: string; price: number; duration: number; date: string; time: string; endTime: string;
@@ -29,6 +30,7 @@ export type Booking = {
   stampOk?: boolean; stampCheck?: "codigo" | "sin_sello" | "anterior" | null;
 };
 export type PublicBarber = Pick<Barber, "id" | "name" | "specialty" | "bio" | "photo"> & { workDays: boolean[] };
-export type PublicService = Pick<Service, "id" | "name" | "description" | "price" | "duration" | "photo" | "caption">;
+export type PublicService = Pick<Service, "id" | "name" | "description" | "price" | "duration" | "photo" | "caption"> & {
+  /** The clip the booking page plays (already resolved: null = show the photo). */ clip: string | null };
 export type PublicSettings = Pick<Settings, "slug" | "shopName" | "tagline" | "city" | "address" | "whatsapp" | "instagram" | "bookingDays"> & { deposit: { mode: DepositMode; value: number } | null };
 export type Product = { id: number; name: string; price: number; stock: number | null; active: boolean };

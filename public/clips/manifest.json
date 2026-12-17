@@ -1,0 +1,230 @@
+[
+ {
+  "id": "corte-clasico",
+  "name": "Corte clásico",
+  "label": "CORTE CLÁSICO",
+  "mp4": "/clips/corte-clasico.mp4",
+  "webm": "/clips/corte-clasico.webm",
+  "poster": "/clips/corte-clasico.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/a-man-having-a-haircut-4177954/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 236782,
+   "webm": 186420,
+   "poster": 23842
+  }
+ },
+ {
+  "id": "degradado",
+  "name": "Degradado / Fade",
+  "label": "DEGRADADO A MÁQUINA",
+  "mp4": "/clips/degradado.mp4",
+  "webm": "/clips/degradado.webm",
+  "poster": "/clips/degradado.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/close-up-of-professional-hair-clipper-in-action-34039157/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 427945,
+   "webm": 292503,
+   "poster": 17482
+  }
+ },
+ {
+  "id": "corte-barba",
+  "name": "Corte + barba",
+  "label": "CORTE + BARBA",
+  "mp4": "/clips/corte-barba.mp4",
+  "webm": "/clips/corte-barba.webm",
+  "poster": "/clips/corte-barba.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/beard-young-man-barber-barbershop-4178353/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 332102,
+   "webm": 238753,
+   "poster": 21954
+  }
+ },
+ {
+  "id": "barba",
+  "name": "Barba / perfilado de barba",
+  "label": "PERFILADO DE BARBA",
+  "mp4": "/clips/barba.mp4",
+  "webm": "/clips/barba.webm",
+  "poster": "/clips/barba.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/barber-shaving-the-beard-of-the-customer-using-electric-shaver-7686546/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 286959,
+   "webm": 203237,
+   "poster": 19801
+  }
+ },
+ {
+  "id": "afeitado-navaja",
+  "name": "Afeitado clásico (navaja)",
+  "label": "AFEITADO CON NAVAJA",
+  "mp4": "/clips/afeitado-navaja.mp4",
+  "webm": "/clips/afeitado-navaja.webm",
+  "poster": "/clips/afeitado-navaja.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/a-professional-barber-shaves-customer-beard-5450149/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 249486,
+   "webm": 185386,
+   "poster": 25208
+  }
+ },
+ {
+  "id": "tijera",
+  "name": "Corte con tijera",
+  "label": "CORTE CON TIJERA",
+  "mp4": "/clips/tijera.mp4",
+  "webm": "/clips/tijera.webm",
+  "poster": "/clips/tijera.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/a-barber-cutting-a-man-s-hair-4178112/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 234105,
+   "webm": 204523,
+   "poster": 21646
+  }
+ },
+ {
+  "id": "diseno-lineas",
+  "name": "Diseño / líneas",
+  "label": "DISEÑO Y LÍNEAS",
+  "mp4": "/clips/diseno-lineas.mp4",
+  "webm": "/clips/diseno-lineas.webm",
+  "poster": "/clips/diseno-lineas.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/close-up-of-a-person-cutting-hair-8252400/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 394936,
+   "webm": 271406,
+   "poster": 22064
+  }
+ },
+ {
+  "id": "corte-nino",
+  "name": "Corte niño",
+  "label": "CORTE NIÑO",
+  "mp4": "/clips/corte-nino.mp4",
+  "webm": "/clips/corte-nino.webm",
+  "poster": "/clips/corte-nino.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/a-barber-making-a-haircut-to-a-boy-9737935/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 311818,
+   "webm": 199537,
+   "poster": 19816
+  }
+ },
+ {
+  "id": "rapado",
+  "name": "Rapado a navaja",
+  "label": "RAPADO A NAVAJA",
+  "mp4": "/clips/rapado.mp4",
+  "webm": "/clips/rapado.webm",
+  "poster": "/clips/rapado.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/shaving-head-with-razor-9737997/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 202512,
+   "webm": 110627,
+   "poster": 14955
+  }
+ },
+ {
+  "id": "bigote",
+  "name": "Bigote",
+  "label": "PERFILADO DE BIGOTE",
+  "mp4": "/clips/bigote.mp4",
+  "webm": "/clips/bigote.webm",
+  "poster": "/clips/bigote.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/a-barber-shaving-a-mans-mustache-7697116/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 184801,
+   "webm": 129252,
+   "poster": 22124
+  }
+ },
+ {
+  "id": "peinado",
+  "name": "Lavado y peinado",
+  "label": "PEINADO Y SECADO",
+  "mp4": "/clips/peinado.mp4",
+  "webm": "/clips/peinado.webm",
+  "poster": "/clips/peinado.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/the-barber-blow-drying-a-man-s-hair-4178350/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 719430,
+   "webm": 507404,
+   "poster": 23608
+  }
+ },
+ {
+  "id": "corte-moderno",
+  "name": "Corte moderno / texturizado",
+  "label": "CORTE MODERNO",
+  "mp4": "/clips/corte-moderno.mp4",
+  "webm": "/clips/corte-moderno.webm",
+  "poster": "/clips/corte-moderno.jpg",
+  "width": 832,
+  "height": 432,
+  "duration": 5,
+  "source": "Pexels",
+  "sourceUrl": "https://www.pexels.com/video/professional-haircut-at-modern-barber-shop-32000083/",
+  "license": "Pexels License (free for commercial use, no attribution required) https://www.pexels.com/license/",
+  "bytes": {
+   "mp4": 595024,
+   "webm": 512858,
+   "poster": 42351
+  }
+ }
+]

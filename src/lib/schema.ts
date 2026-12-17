@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -359,7 +359,10 @@ create table if not exists bm_stamp_codes (
 );
 create index if not exists bm_stamp_codes_booking on bm_stamp_codes (booking_id, id desc);
 create index if not exists bm_stamp_codes_shop on bm_stamp_codes (shop_id, created_at desc);
-create index if not exists bm_stamp_codes_phone on bm_stamp_codes (client_phone, created_at desc)
+create index if not exists bm_stamp_codes_phone on bm_stamp_codes (client_phone, created_at desc);
+-- v8: clip de referencia per service (biblioteca de clips, static files in public/clips). null = automatic by the
+-- service name (src/lib/clips.ts defaultClipFor), 'none' = no clip (the photo shows), otherwise a library clip id.
+alter table bm_services add column if not exists clip text
 `;
 
 const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes"];

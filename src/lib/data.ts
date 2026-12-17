@@ -1,5 +1,6 @@
 import { q } from "./db";
 import { getShop } from "./shop";
+import { effectiveClip } from "./clips";
 import type { Barber, Block, Booking, DayHours, PublicBarber, PublicService, PublicSettings, Schedule, Service, Settings } from "./types";
 import { isTime, toTime } from "./time";
 
@@ -51,11 +52,12 @@ export const publicBarber = (b: Barber): PublicBarber => ({ id: b.id, name: b.na
 const serviceFrom = (r: Row): Service => ({
   id: Number(r.id), name: str(r.name), description: str(r.description), price: Number(r.price), duration: Number(r.duration),
   photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id), caption: str(r.caption), sort: Number(r.sort), active: Boolean(r.active),
+  clip: r.clip == null || r.clip === "" ? null : str(r.clip),
 });
 export async function getServices(shopId: number, onlyActive = false): Promise<Service[]> {
   return (await q<Row>(`select * from bm_services where shop_id = $1 and not deleted ${onlyActive ? "and active" : ""} order by sort, id`, [shopId])).map(serviceFrom);
 }
-export const publicService = (s: Service): PublicService => ({ id: s.id, name: s.name, description: s.description, price: s.price, duration: s.duration, photo: s.photo, caption: s.caption });
+export const publicService = (s: Service): PublicService => ({ id: s.id, name: s.name, description: s.description, price: s.price, duration: s.duration, photo: s.photo, caption: s.caption, clip: effectiveClip(s.clip, s.name) });
 
 const blockFrom = (r: Row): Block => ({
   id: Number(r.id), barberId: r.barber_id == null ? null : Number(r.barber_id), startDate: str(r.start_date), endDate: str(r.end_date),

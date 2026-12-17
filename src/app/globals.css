@@ -38,3 +38,7 @@ img{max-width:100%}
 .gw-wrap small{font-size:12px;opacity:.7;text-align:center}
 .gw-staff{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:-4px 0 12px}
 .gw-staff .gw-wrap{margin:0}
+/* Logo badge next to the shop name (components/shop-badge.tsx): the shop's logo in a circle, else its initials. */
+.shop-badge{--badge:34px;flex:0 0 auto;width:var(--badge);height:var(--badge);border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#1b2232;box-shadow:0 0 0 2px var(--mf-accent,var(--a,#ff6a13)),0 4px 14px rgba(0,0,0,.3)}
+.shop-badge img{width:100%;height:100%;object-fit:cover;display:block;max-width:none}
+.shop-badge.is-initials{background:var(--mf-accent,var(--a,#ff6a13));color:var(--mf-on-accent,var(--a-on,#fff));font-family:"Barlow Condensed","Archivo",sans-serif;font-weight:800;font-style:normal;font-size:calc(var(--badge) * .44);letter-spacing:.02em;line-height:1}

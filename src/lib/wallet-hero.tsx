@@ -6,7 +6,7 @@
 // URL: /api/wallet/hero/<shop>-<filled>-<every>-<rev>-<sig>.png. The state is IN the url (Google only refetches
 // an image when its url changes) and signed with a server key, so nobody can guess or forge one, and every url is
 // immutable (cached for a year). No phone, name or object id in it: only the shop id, which the image shows
-// anyway. rev = design version + shop name (+ logo/accent when shops get them), so a rename gives new urls.
+// anyway. rev = design version + shop name (+ the shop's own colours and logo id, when set), so a rename gives new urls.
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,16 +16,17 @@ import sharp from "sharp";
 export const HERO_W = 1032;
 export const HERO_H = 336;
 const DESIGN = "h1";
-const BG = "#121826"; // the pass background (hexBackgroundColor)
-export const DEFAULT_ACCENT = "#ff6a13"; // the booking pages' orange; shops have no own accent color yet
+const DEFAULT_BG = "#121826"; // the pass background (hexBackgroundColor) of the original look
+export const DEFAULT_ACCENT = "#ff6a13"; // the booking pages' orange (shops without their own colours)
 
 const env = (name: string) => (process.env[name] ?? "").trim();
 function key() { return `hero|${env("GOOGLE_WALLET_ID_SALT") || env("SESSION_SECRET") || "barber-mafia-wallet"}`; }
 
-export type HeroShop = { id: number; shopName: string; accent?: string | null };
+/** accent/bg only for shops with their own colours, logoId only with a logo (the original look adds nothing to rev). */
+export type HeroShop = { id: number; shopName: string; accent?: string | null; bg?: string | null; logoId?: number | null };
 export type HeroState = { filled: number; every: number };
 
-const revOf = (shop: HeroShop) => createHash("sha256").update(`${DESIGN}|${shop.shopName}|${shop.accent ?? ""}`).digest("hex").slice(0, 6);
+const revOf = (shop: HeroShop) => createHash("sha256").update(`${DESIGN}|${shop.shopName}|${shop.accent ?? ""}${shop.bg ? `|${shop.bg}` : ""}${shop.logoId ? `|logo${shop.logoId}` : ""}`).digest("hex").slice(0, 6);
 const sign = (body: string) => createHmac("sha256", key()).update(body).digest("hex").slice(0, 20);
 
 /** The signed path of the image of this state (relative; the caller adds the site). */
@@ -114,9 +115,26 @@ function shortName(name: string) {
   return clean.length > 30 ? `${clean.slice(0, 29).trimEnd()}…` : clean;
 }
 
-export async function renderHero(shop: HeroShop, state: HeroState, init?: ResponseInit) {
-  const { fonts, logo } = await assets();
+/** Text on the accent: white unless the accent is light (same rule as the pages, src/lib/theme.ts). */
+function onAccent(hex: string) {
+  const lum = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const n = parseInt(hex.slice(1), 16);
+  const l = 0.2126 * lum((n >> 16) & 255) + 0.7152 * lum((n >> 8) & 255) + 0.0722 * lum(n & 255);
+  const white = 1.05 / (l + 0.05);
+  return white >= 4.5 || white >= (l + 0.05) / 0.05 ? "#ffffff" : "#000000";
+}
+
+/** shopLogo: the shop's own logo image (any format sharp reads), already loaded by the caller; null = app icon. */
+export async function renderHero(shop: HeroShop, state: HeroState, init?: ResponseInit, shopLogo?: Buffer | null) {
+  const assetsNow = await assets();
+  const { fonts } = assetsNow;
+  let logo = assetsNow.logo;
+  if (shopLogo) {
+    try { logo = `data:image/png;base64,${(await sharp(shopLogo).resize(176, 176, { fit: "cover" }).png().toBuffer()).toString("base64")}`; } catch { /* keep the app icon */ }
+  }
   const accent = validHex(shop.accent);
+  const BG = shop.bg && /^#[0-9a-f]{6}$/i.test(shop.bg) ? shop.bg : DEFAULT_BG;
+  const ink = shop.accent ? onAccent(accent) : "#ffffff";
   const every = Math.max(1, Math.min(99, state.every));
   const filled = Math.max(0, Math.min(every, state.filled));
   const full = filled >= every;
@@ -135,7 +153,7 @@ export async function renderHero(shop: HeroShop, state: HeroState, init?: Respon
 
         {/* left: logo + shop name */}
         <div style={{ position: "absolute", left: 44, top: 0, width: 260, height: HERO_H, display: "flex", flexDirection: "column", justifyContent: "center" }}>
-          <div style={{ width: 96, height: 96, borderRadius: 48, display: "flex", alignItems: "center", justifyContent: "center", border: `4px solid ${accent}`, background: "#1b2336", overflow: "hidden" }}>
+          <div style={{ width: 96, height: 96, borderRadius: 48, display: "flex", alignItems: "center", justifyContent: "center", border: `4px solid ${accent}`, background: shop.bg ? "rgba(255,255,255,0.08)" : "#1b2336", overflow: "hidden" }}>
             {logo
               // eslint-disable-next-line @next/next/no-img-element
               ? <img src={logo} width={88} height={88} alt="" style={{ width: 88, height: 88, borderRadius: 44 }} />
@@ -155,7 +173,7 @@ export async function renderHero(shop: HeroShop, state: HeroState, init?: Respon
                   const on = i < filled;
                   return on ? (
                     <div key={i} style={{ width: g.size, height: g.size, borderRadius: g.size / 2, display: "flex", alignItems: "center", justifyContent: "center", backgroundImage: `linear-gradient(150deg, ${accent} 0%, ${rgba(accent, 0.78)} 100%)`, boxShadow: `0 0 ${Math.round(g.size / 4)}px ${rgba(accent, 0.45)}`, border: "3px solid rgba(255,255,255,0.22)" }}>
-                      <Scissors size={Math.round(g.size * 0.56)} color="#ffffff" />
+                      <Scissors size={Math.round(g.size * 0.56)} color={ink} />
                     </div>
                   ) : (
                     <div key={i} style={{ width: g.size, height: g.size, borderRadius: g.size / 2, display: "flex", alignItems: "center", justifyContent: "center", border: `3px dashed ${rgba("#f4f1ec", 0.32)}`, background: "rgba(255,255,255,0.03)", fontFamily: "Barlow", fontWeight: 700, fontSize: Math.round(g.size * 0.36), color: "rgba(244,241,236,0.30)" }}>{String(i + 1)}</div>
@@ -167,7 +185,7 @@ export async function renderHero(shop: HeroShop, state: HeroState, init?: Respon
           {full ? (
             <div style={{ display: "flex", alignItems: "center", marginTop: 26 }}>
               <div style={{ display: "flex", fontFamily: "ArchivoX", fontStyle: "italic", fontWeight: 900, fontSize: 44, lineHeight: 1, color: "#ffffff" }}>¡Corte gratis listo!</div>
-              <div style={{ display: "flex", marginLeft: 18, padding: "8px 16px", borderRadius: 24, background: accent, fontSize: 20, fontWeight: 700, letterSpacing: 1.5, color: "#ffffff" }}>{`${every} DE ${every}`}</div>
+              <div style={{ display: "flex", marginLeft: 18, padding: "8px 16px", borderRadius: 24, background: accent, fontSize: 20, fontWeight: 700, letterSpacing: 1.5, color: ink }}>{`${every} DE ${every}`}</div>
             </div>
           ) : (
             <div style={{ display: "flex", alignItems: "baseline", marginTop: 26, whiteSpace: "nowrap" }}>

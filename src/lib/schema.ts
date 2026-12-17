@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -362,7 +362,14 @@ create index if not exists bm_stamp_codes_shop on bm_stamp_codes (shop_id, creat
 create index if not exists bm_stamp_codes_phone on bm_stamp_codes (client_phone, created_at desc);
 -- v8: clip de referencia per service (biblioteca de clips, static files in public/clips). null = automatic by the
 -- service name (src/lib/clips.ts defaultClipFor), 'none' = no clip (the photo shows), otherwise a library clip id.
-alter table bm_services add column if not exists clip text
+alter table bm_services add column if not exists clip text;
+-- v9: colores y logo por barbería (all null = the original orange look and the scissors/initials badge).
+-- theme_preset = a palette id (src/lib/theme.ts), theme_accent/theme_bg = "#rrggbb" (checked for contrast on save),
+-- logo_id = a square 512 px WEBP in bm_images (made by /api/admin/logo).
+alter table bm_shops add column if not exists theme_preset text;
+alter table bm_shops add column if not exists theme_accent text;
+alter table bm_shops add column if not exists theme_bg text;
+alter table bm_shops add column if not exists logo_id bigint references bm_images(id) on delete set null
 `;
 
 const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes"];

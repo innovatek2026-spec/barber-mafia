@@ -1,4 +1,5 @@
-import type { Metadata } from "next";
+import type { CSSProperties } from "react";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, AtSign, Clock, MapPin } from "lucide-react";
@@ -12,6 +13,8 @@ import { isSuspended, isUnpublished } from "@/lib/shop";
 import { loadPublic } from "@/lib/site";
 import { LegalLinks } from "@/components/legal";
 import { PLATFORM } from "@/lib/platform";
+import { ShopBadge } from "@/components/shop-badge";
+import { shopLook } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
 
@@ -45,21 +48,28 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
+/** The phone's browser bar takes the shop's background colour when it has its own colours. */
+export async function generateViewport({ params }: Params): Promise<Viewport> {
+  const shop = await publicShop((await params).slug);
+  return { themeColor: shop ? shopLook(shop).themeColor : "#ff6a13", width: "device-width", initialScale: 1, viewportFit: "cover" };
+}
+
 export default async function ShopHome({ params }: Params) {
   const shop = await publicShop((await params).slug);
   if (!shop) notFound();
-  if (isUnpublished(shop)) return <Unavailable name={shop.shopName} unpublished />;
-  if (isSuspended(shop)) return <Unavailable name={shop.shopName} />;
+  if (isUnpublished(shop)) return <Unavailable name={shop.shopName} unpublished look={shopLook(shop)} />;
+  if (isSuspended(shop)) return <Unavailable name={shop.shopName} look={shopLook(shop)} />;
   const { settings, barbers, services } = await loadPublic(shop);
+  const look = settings.look;
   const hours = await hoursLine(shop.id);
   const base = `/${shop.slug}`;
   const words = settings.shopName.trim().split(/\s+/);
   const last = words.length > 1 ? words.pop()! : "";
   const help = whatsappLink(settings.whatsapp, `Hola ${settings.shopName}, quiero agendar una hora.`);
   return (
-    <main className="mf lp">
+    <main className="mf lp" style={look.vars as CSSProperties}>
       <header className="mf-header">
-        <Link href={base} className="mf-brand"><span>{settings.shopName}</span></Link>
+        <Link href={base} className="mf-brand"><ShopBadge logo={look.logo} initials={look.initials} name={settings.shopName} /><span>{settings.shopName}</span></Link>
         <nav><Link href={`${base}/reservar`} className="lp-top-cta">Reservar</Link></nav>
       </header>
 

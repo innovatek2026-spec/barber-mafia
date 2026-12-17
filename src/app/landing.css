@@ -20,7 +20,7 @@
 .lp-team{display:flex;gap:12px;overflow-x:auto;margin:0 -20px;padding:0 20px 8px;scroll-snap-type:x mandatory;scroll-padding:0 20px;scrollbar-width:none}
 .lp-team::-webkit-scrollbar{display:none}
 .lp-barber{flex:0 0 46%;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px;text-decoration:none}
-.lp-barber-photo{height:210px;border-radius:6px;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;background:radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, #ffb36b 40%, var(--mf-accent)) 0%, var(--mf-accent) 35%, color-mix(in srgb, var(--mf-accent) 40%, var(--mf-dark)) 100%);margin-bottom:8px}
+.lp-barber-photo{height:210px;border-radius:6px;overflow:hidden;display:flex;align-items:flex-end;justify-content:center;background:radial-gradient(90% 80% at 50% 30%, color-mix(in srgb, var(--mf-glow-hi) 40%, var(--mf-glow)) 0%, var(--mf-glow) 35%, color-mix(in srgb, var(--mf-glow) 40%, var(--mf-dark)) 100%);margin-bottom:8px}
 .lp-barber-photo img{height:96%;width:auto;max-width:none;object-fit:contain}
 .lp-barber-photo span{align-self:center;font-size:80px;font-weight:900;font-style:italic;opacity:.4}
 .lp-barber strong{font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-stretch:112%;font-size:22px;line-height:1}

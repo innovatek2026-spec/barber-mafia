@@ -6,21 +6,21 @@
 
 html:has(.mf){background:#07090e}
 body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 70%);min-height:100dvh}
-.mf{--mf-accent:#ff6a13;--mf-dark:#121826;--mf-on-accent:#fff;--mf-ink:#fff;--mf-soft:rgba(255,255,255,.68);--mf-line:rgba(255,255,255,.1);--mf-card:rgba(255,255,255,.045);
+.mf{--mf-accent:#ff6a13;--mf-dark:#121826;--mf-on-accent:#fff;--mf-glow:var(--mf-accent);--mf-glow-hi:#ffb36b;--mf-spark:#ffaa6e;--mf-ink:#fff;--mf-soft:rgba(255,255,255,.68);--mf-line:rgba(255,255,255,.1);--mf-card:rgba(255,255,255,.045);
   --mf-ease:cubic-bezier(.2,.8,.2,1);
   position:relative;max-width:480px;min-height:100dvh;margin:0 auto;color:var(--mf-ink);overflow-x:hidden;
   font-family:"Archivo","Inter",Arial,sans-serif;font-stretch:100%;-webkit-font-smoothing:antialiased;
   background:
-    radial-gradient(130% 48% at 50% -6%, color-mix(in srgb, var(--mf-accent) 92%, transparent) 0%, color-mix(in srgb, var(--mf-accent) 45%, transparent) 38%, transparent 72%),
-    linear-gradient(180deg, color-mix(in srgb, var(--mf-accent) 38%, var(--mf-dark)) 0%, var(--mf-dark) 46%, color-mix(in srgb, var(--mf-dark) 88%, #000) 100%);
+    radial-gradient(130% 48% at 50% -6%, color-mix(in srgb, var(--mf-glow) 92%, transparent) 0%, color-mix(in srgb, var(--mf-glow) 45%, transparent) 38%, transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--mf-glow) 38%, var(--mf-dark)) 0%, var(--mf-dark) 46%, color-mix(in srgb, var(--mf-dark) 88%, #000) 100%);
   background-color:var(--mf-dark)}
 @media(min-width:520px){.mf{box-shadow:0 0 0 1px rgba(255,255,255,.06),0 40px 120px rgba(0,0,0,.55)}}
 /* Steps 2–4 sit on a calmer, darker glow, as in the design. */
 .mf.step-service,.mf.step-date,.mf.step-review,.mf.step-done{background:
-    radial-gradient(140% 40% at 50% -10%, color-mix(in srgb, var(--mf-accent) 55%, transparent) 0%, transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--mf-accent) 30%, var(--mf-dark)) 0%, color-mix(in srgb, var(--mf-accent) 8%, var(--mf-dark)) 34%, var(--mf-dark) 62%, color-mix(in srgb, var(--mf-dark) 85%, #000) 100%);background-color:var(--mf-dark)}
+    radial-gradient(140% 40% at 50% -10%, color-mix(in srgb, var(--mf-glow) 55%, transparent) 0%, transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--mf-glow) 30%, var(--mf-dark)) 0%, color-mix(in srgb, var(--mf-glow) 8%, var(--mf-dark)) 34%, var(--mf-dark) 62%, color-mix(in srgb, var(--mf-dark) 85%, #000) 100%);background-color:var(--mf-dark)}
 /* Faint floating sparks over the background. */
-.mf::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;background-image:radial-gradient(1.5px 1.5px at 12% 64%, rgba(255,170,110,.55), transparent 60%),radial-gradient(1.2px 1.2px at 78% 72%, rgba(255,170,110,.45), transparent 60%),radial-gradient(1px 1px at 40% 86%, rgba(255,255,255,.35), transparent 60%),radial-gradient(1.4px 1.4px at 88% 40%, rgba(255,170,110,.4), transparent 60%),radial-gradient(1px 1px at 22% 30%, rgba(255,255,255,.3), transparent 60%),radial-gradient(1.2px 1.2px at 60% 95%, rgba(255,170,110,.4), transparent 60%);animation:mfSparks 9s ease-in-out infinite alternate}
+.mf::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;background-image:radial-gradient(1.5px 1.5px at 12% 64%, color-mix(in srgb, var(--mf-spark) 55%, transparent), transparent 60%),radial-gradient(1.2px 1.2px at 78% 72%, color-mix(in srgb, var(--mf-spark) 45%, transparent), transparent 60%),radial-gradient(1px 1px at 40% 86%, rgba(255,255,255,.35), transparent 60%),radial-gradient(1.4px 1.4px at 88% 40%, color-mix(in srgb, var(--mf-spark) 40%, transparent), transparent 60%),radial-gradient(1px 1px at 22% 30%, rgba(255,255,255,.3), transparent 60%),radial-gradient(1.2px 1.2px at 60% 95%, color-mix(in srgb, var(--mf-spark) 40%, transparent), transparent 60%);animation:mfSparks 9s ease-in-out infinite alternate}
 @keyframes mfSparks{to{transform:translateY(-18px);opacity:.25}}
 .mf button{font:inherit;color:inherit;cursor:pointer}
 .mf button:disabled{cursor:default}
@@ -36,6 +36,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .mf-header{position:relative;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(14px + env(safe-area-inset-top)) 20px 12px}
 .mf-brand{display:flex;align-items:center;gap:8px;text-decoration:none;min-width:0}
 .mf-brand img{height:30px;width:auto}
+.mf-brand .shop-badge img{height:100%;width:100%}
 .mf-brand span{font-family:"Barlow Condensed","Archivo",sans-serif;font-weight:700;font-stretch:75%;font-size:clamp(21px,6.6vw,28px);letter-spacing:-.01em;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 10px rgba(0,0,0,.15)}
 .mf-header nav{display:flex;align-items:center;gap:clamp(10px,3.6vw,18px);flex-shrink:0}
 .mf-header nav button{background:none;border:0;padding:4px 0;font-style:italic;font-size:15px;color:rgba(255,255,255,.82);position:relative}
@@ -45,7 +46,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .mf-icon{display:grid;place-items:center;width:30px;height:30px;color:#fff;opacity:.9}
 
 /* Intro */
-.mf-splash{position:fixed;z-index:60;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, var(--mf-accent) 0%, color-mix(in srgb, var(--mf-accent) 55%, var(--mf-dark)) 38%, var(--mf-dark) 75%);animation:mfSplashOut .35s ease-in 1s forwards}
+.mf-splash{position:fixed;z-index:60;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, var(--mf-glow) 0%, color-mix(in srgb, var(--mf-glow) 55%, var(--mf-dark)) 38%, var(--mf-dark) 75%);animation:mfSplashOut .35s ease-in 1s forwards}
 .mf-splash>div{width:min(100%,480px);padding:0 34px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .mf-splash strong,.mf-splash em{font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-stretch:112%;font-size:clamp(40px,13vw,60px);line-height:.92;color:#fff;animation:mfRise .6s var(--mf-ease) both}
 .mf-splash em{color:var(--mf-accent);filter:brightness(1.08);animation-delay:.08s}
@@ -59,7 +60,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 /* Step 1: choose your barber */
 .mf-barber{position:relative;display:flex;flex-direction:column;min-height:calc(100dvh - 62px - env(safe-area-inset-top));touch-action:pan-y}
 .mf-stage{position:relative;flex:1;min-height:420px;overflow:hidden}
-.mf-glow{position:absolute;left:50%;top:-4%;width:120%;height:72%;transform:translateX(-46%);background:radial-gradient(closest-side, color-mix(in srgb, #ffb36b 70%, var(--mf-accent)) 0%, color-mix(in srgb, var(--mf-accent) 60%, transparent) 45%, transparent 100%);opacity:.75;filter:blur(8px);animation:mfBreathe 6s ease-in-out infinite alternate}
+.mf-glow{position:absolute;left:50%;top:-4%;width:120%;height:72%;transform:translateX(-46%);background:radial-gradient(closest-side, color-mix(in srgb, var(--mf-glow-hi) 70%, var(--mf-glow)) 0%, color-mix(in srgb, var(--mf-glow) 60%, transparent) 45%, transparent 100%);opacity:.75;filter:blur(8px);animation:mfBreathe 6s ease-in-out infinite alternate}
 @keyframes mfBreathe{to{opacity:.95;transform:translateX(-46%) scale(1.05)}}
 .mf-ghost{position:absolute;z-index:1;left:-3%;bottom:-1%;font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-stretch:125%;font-size:clamp(110px,40vw,190px);line-height:.8;letter-spacing:-.02em;white-space:nowrap;color:rgba(190,200,220,.13);-webkit-text-stroke:1px rgba(255,255,255,.05);pointer-events:none;user-select:none}
 .mf-hero-photo{position:absolute;z-index:2;right:-4%;bottom:0;height:96%;width:84%;display:flex;justify-content:center;align-items:flex-end;animation:mfPhotoIn .6s var(--mf-ease) both}
@@ -178,7 +179,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 /* Review */
 .mf-step-review h1{margin-top:4px}
 .mf-ticket{border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.08);box-shadow:0 20px 50px rgba(0,0,0,.35);background:color-mix(in srgb, var(--mf-dark) 85%, #000)}
-.mf-ticket-top{position:relative;height:clamp(270px,78vw,330px);background:radial-gradient(120% 90% at 80% 30%, color-mix(in srgb, #ffb36b 40%, var(--mf-accent)) 0%, var(--mf-accent) 30%, color-mix(in srgb, var(--mf-accent) 55%, var(--mf-dark)) 62%, color-mix(in srgb, var(--mf-dark) 92%, var(--mf-accent)) 100%);overflow:hidden}
+.mf-ticket-top{position:relative;height:clamp(270px,78vw,330px);background:radial-gradient(120% 90% at 80% 30%, color-mix(in srgb, var(--mf-glow-hi) 40%, var(--mf-glow)) 0%, var(--mf-glow) 30%, color-mix(in srgb, var(--mf-glow) 55%, var(--mf-dark)) 62%, color-mix(in srgb, var(--mf-dark) 92%, var(--mf-glow)) 100%);overflow:hidden}
 .mf-ticket-who{position:absolute;z-index:2;left:22px;top:20px;display:flex;flex-direction:column;gap:2px}
 .mf-ticket-who small{font-size:13.5px;color:rgba(255,255,255,.85)}
 .mf-ticket-who strong{font-family:"Archivo",sans-serif;font-style:italic;font-weight:900;font-stretch:112%;font-size:clamp(30px,9vw,40px);line-height:1}
@@ -280,7 +281,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 
 /* /cita/<token>: the client's own appointment page (Voy / Cancelar, abono, sellos) */
 .ct-head{padding:calc(16px + env(safe-area-inset-top)) 20px 6px;position:relative;z-index:2}
-.ct-head a{font-family:"Barlow Condensed","Archivo",sans-serif;font-weight:700;font-size:26px;text-decoration:none}
+.ct-head a{font-family:"Barlow Condensed","Archivo",sans-serif;font-weight:700;font-size:26px;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
 .ct-body{position:relative;z-index:2;padding:6px 20px 40px}
 .ct-kicker{margin:10px 0 4px;font-size:12px;letter-spacing:.14em;font-weight:800;color:var(--mf-soft)}
 .ct-title{font-size:clamp(30px,9vw,40px);margin:0 0 16px}
@@ -299,7 +300,7 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .ct-card dd a{text-decoration:none;display:inline-flex;gap:4px;align-items:center}
 .ct-rsvp{display:flex;gap:6px;align-items:center;margin:12px 0 0;color:#7ee2a3;font-weight:700;font-size:14px}
 .ct-actions{display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin:16px 0 4px}
-.ct-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;border-radius:16px;border:0;background:var(--mf-accent);color:#fff;font-weight:900;font-size:18px;font-style:italic;text-transform:uppercase}
+.ct-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:54px;border-radius:16px;border:0;background:var(--mf-accent);color:var(--mf-on-accent);font-weight:900;font-size:18px;font-style:italic;text-transform:uppercase}
 .ct-btn.ghost{background:transparent;border:1.5px solid rgba(255,255,255,.35);font-size:15px}
 .ct-btn.danger{background:#d93636}
 .ct-btn.done{background:#1f9d55}

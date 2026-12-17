@@ -11,6 +11,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const jpg = await sharp(row.data).rotate().resize(800, 800, { fit: "cover" }).jpeg({ quality: 85 }).toBuffer();
     return new Response(new Uint8Array(jpg), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable" } });
   }
+  if (new URL(request.url).searchParams.get("png") === "1") {
+    // Google Wallet's logos take PNG/JPEG only (shop logos are stored as WEBP): a square PNG, transparency kept.
+    const sharp = (await import("sharp")).default;
+    const png = await sharp(row.data).rotate().resize(512, 512, { fit: "cover" }).png({ compressionLevel: 9 }).toBuffer();
+    return new Response(new Uint8Array(png), { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable" } });
+  }
   // An image never changes: a new upload gets a new id.
   return new Response(new Uint8Array(row.data), { headers: { "Content-Type": row.mime, "Cache-Control": "public, max-age=31536000, immutable" } });
 }

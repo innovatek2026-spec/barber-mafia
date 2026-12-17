@@ -1,5 +1,6 @@
 import { q } from "./db";
-import type { DepositMode, PlanStatus, Settings } from "./types";
+import type { DepositMode, PlanStatus, Settings, ShopLook } from "./types";
+import { DEFAULT_ACCENT, initials, mfVars, panelVars, resolveTheme } from "./theme";
 import { LEGAL_SLUGS } from "@/lib/legal";
 
 type Row = Record<string, unknown>;
@@ -27,7 +28,17 @@ export const settingsFrom = (row: Row): Settings & { hasPassword: boolean } => (
   mpConnected: Boolean(row.mp_token_enc),
   lat: row.lat == null ? null : Number(row.lat),
   lng: row.lng == null ? null : Number(row.lng),
+  themePreset: row.theme_preset ? str(row.theme_preset) : null,
+  themeAccent: row.theme_accent ? str(row.theme_accent) : null,
+  themeBg: row.theme_bg ? str(row.theme_bg) : null,
+  logoId: row.logo_id ? Number(row.logo_id) : null,
 });
+
+/** The shop's colours as CSS variables, its logo and initials (see src/lib/theme.ts). */
+export function shopLook(shop: Pick<Settings, "shopName" | "themePreset" | "themeAccent" | "themeBg" | "logoId">): ShopLook {
+  const theme = resolveTheme({ preset: shop.themePreset, accent: shop.themeAccent, bg: shop.themeBg });
+  return { vars: mfVars(theme), panelVars: panelVars(theme), logo: shop.logoId ? `/api/img/${shop.logoId}` : "", initials: initials(shop.shopName), themeColor: theme.isDefault ? DEFAULT_ACCENT : theme.bg };
+}
 
 export async function getShop(id: number) {
   if (!Number.isInteger(id) || id <= 0) return null;

@@ -22,7 +22,7 @@ const TOKEN_KEY = "bm_barber_token";
 export const appMode = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("app") === "1";
 export function appToken() { try { return appMode() ? window.localStorage.getItem(TOKEN_KEY) ?? "" : ""; } catch { return ""; } }
 export function storeAppToken(token: string) { try { if (token) window.localStorage.setItem(TOKEN_KEY, token); else window.localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ } }
-const authHeader = (): Record<string, string> => { const token = appToken(); return token ? { Authorization: `Bearer ${token}` } : {}; };
+export const authHeader = (): Record<string, string> => { const token = appToken(); return token ? { Authorization: `Bearer ${token}` } : {}; };
 
 export async function api<T = Record<string, unknown>>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, body === undefined ? { cache: "no-store", headers: authHeader() } : { method: "POST", headers: { "Content-Type": "application/json", ...authHeader() }, body: JSON.stringify(body) });
@@ -31,7 +31,7 @@ export async function api<T = Record<string, unknown>>(url: string, body?: unkno
   return data as T;
 }
 
-async function decodeImage(file: File): Promise<ImageBitmap | HTMLImageElement> {
+export async function decodeImage(file: File): Promise<ImageBitmap | HTMLImageElement> {
   try { return await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions); } catch {}
   const url = URL.createObjectURL(file);
   try {

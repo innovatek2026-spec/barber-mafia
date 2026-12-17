@@ -5,13 +5,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, LogOut, Settings as Gear } from "lucide-react";
 import { api, appMode, BlocksEditor, BookingList, ScheduleEditor, storeAppToken, uploadPhoto } from "./panel-kit";
-import type { Barber, Block, Booking, Product, Schedule } from "@/lib/types";
+import type { Barber, Block, Booking, Product, Schedule, ShopLook } from "@/lib/types";
+import type { CSSProperties } from "react";
+import { ShopBadge } from "./shop-badge";
 import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
 
-type Data = { today: string; shopName: string; shopSlug: string; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[];
+type Data = { today: string; shopName: string; shopSlug: string; look?: ShopLook; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[];
   products?: Product[]; rewards?: string[]; stampsEvery?: number };
 
 /** Messages to the Android app around the portal (the frame's parent). Only app origins receive them. */
@@ -138,9 +140,9 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   const onStatus = (id: number, status: Booking["status"]) => status === "realizada" ? (setOpenId(null), setSheet({ kind: "complete", bookingId: id })) : safe({ action: "setBookingStatus", id, status }, status === "cancelada" ? "Cita cancelada" : "Cita reactivada");
   const pending = active.filter((b) => b.status === "confirmada" && !b.barberConfirmed).length;
   return (
-    <main className="pk">
+    <main className="pk" style={data.look?.panelVars as CSSProperties | undefined}>
       <header className="pk-header">
-        <div><small>{data.shopName}</small><strong>Hola, {data.barber.name.split(" ")[0]}</strong></div>
+        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.shopName} size={36} />}<div><small>{data.shopName}</small><strong>Hola, {data.barber.name.split(" ")[0]}</strong></div></div>
         <div className="pk-header-actions">
           {appMode() && <button type="button" className="pk-icon" aria-label="Ajustes de la app" onClick={() => tellApp({ type: "openSettings" })}><Gear size={18} /></button>}
           <button type="button" className="pk-icon" aria-label="Cerrar sesión" onClick={() => void api("/api/barber/auth", { action: "logout" }).finally(onLogout)}><LogOut size={18} /></button>

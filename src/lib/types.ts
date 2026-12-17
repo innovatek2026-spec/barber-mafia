@@ -4,7 +4,11 @@ export type PlanStatus = "trial" | "active" | "suspended";
 export type Settings = { id: number; slug: string; shopName: string; tagline: string; city: string; address: string; whatsapp: string; instagram: string; ownerEmail: string; slotStep: number; bookingDays: number; planStatus: PlanStatus; exempt: boolean; emailVerified: boolean;
   /** Tarjeta de sellos: every N realizadas, 1 free (0 = off). */ stampsEvery: number;
   /** Abono al reservar: off | fixed ($) | percent (%), and whether the shop's own Mercado Pago is connected. */ depositMode: DepositMode; depositValue: number; mpConnected: boolean;
-  /** Optional coordinates of the shop (Google Wallet merchantLocations; null = not set). */ lat: number | null; lng: number | null };
+  /** Optional coordinates of the shop (Google Wallet merchantLocations; null = not set). */ lat: number | null; lng: number | null;
+  /** Colores (src/lib/theme.ts): palette id and/or own colours, null = the original look. */ themePreset: string | null; themeAccent: string | null; themeBg: string | null;
+  /** Logo (square image in bm_images), null = initials badge. */ logoId: number | null };
+/** How a shop's pages look: CSS variables of its colours (empty = original), its logo url ("" = none) and initials for the badge. */
+export type ShopLook = { vars: Record<string, string>; panelVars: Record<string, string>; logo: string; initials: string; themeColor: string };
 export type DepositMode = "off" | "fixed" | "percent";
 export type PayMethod = "efectivo" | "transferencia" | "tarjeta" | "otro";
 export type Barber = { id: number; shopId: number; name: string; specialty: string; bio: string; photo: string; photoId: number | null; sort: number; active: boolean; schedule: Schedule; email: string; phone: string; hasLogin: boolean; commission: number };
@@ -32,5 +36,5 @@ export type Booking = {
 export type PublicBarber = Pick<Barber, "id" | "name" | "specialty" | "bio" | "photo"> & { workDays: boolean[] };
 export type PublicService = Pick<Service, "id" | "name" | "description" | "price" | "duration" | "photo" | "caption"> & {
   /** The clip the booking page plays (already resolved: null = show the photo). */ clip: string | null };
-export type PublicSettings = Pick<Settings, "slug" | "shopName" | "tagline" | "city" | "address" | "whatsapp" | "instagram" | "bookingDays"> & { deposit: { mode: DepositMode; value: number } | null };
+export type PublicSettings = Pick<Settings, "slug" | "shopName" | "tagline" | "city" | "address" | "whatsapp" | "instagram" | "bookingDays"> & { deposit: { mode: DepositMode; value: number } | null; look: ShopLook };
 export type Product = { id: number; name: string; price: number; stock: number | null; active: boolean };

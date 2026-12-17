@@ -1,15 +1,17 @@
 "use client";
 
 import "../app/mafia.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { CalendarCheck2, Check, Clock3, MapPin, X } from "lucide-react";
 import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { WhatsAppIcon, whatsappLink } from "./whatsapp";
 import { cardPath } from "@/lib/share-card";
+import type { ShopLook } from "@/lib/types";
+import { ShopBadge } from "./shop-badge";
 
 type Cita = {
-  id: number; shop: { name: string; slug: string; whatsapp: string; address: string }; barber: string; service: string; price: number;
+  id: number; shop: { name: string; slug: string; whatsapp: string; address: string; look?: ShopLook }; barber: string; service: string; price: number;
   date: string; time: string; endTime: string; firstName: string; status: string; rsvp: string | null; code: string;
   deposit: { amount: number; status: string; holdUntil: string | null }; freeReward: boolean; stamps: StampInfo; over: boolean; wallet?: boolean;
   /** Sello verificado: the code the barber sent, while it is usable. */
@@ -72,8 +74,8 @@ export default function CitaView({ token, initial, failed }: { token: string; in
   const expired = cancelled && cita.deposit.status === "expired";
   const minutesLeft = cita.deposit.holdUntil ? Math.max(0, Math.ceil((Date.parse(cita.deposit.holdUntil) - Date.now()) / 60000)) : 0;
   return (
-    <main className="mf step-done ct">
-      <header className="ct-head"><Link href={`/${cita.shop.slug}`}>{cita.shop.name}</Link></header>
+    <main className="mf step-done ct" style={cita.shop.look?.vars as CSSProperties | undefined}>
+      <header className="ct-head"><Link href={`/${cita.shop.slug}`}>{cita.shop.look && <ShopBadge logo={cita.shop.look.logo} initials={cita.shop.look.initials} name={cita.shop.name} size={30} />}{cita.shop.name}</Link></header>
       <section className="ct-body">
         <p className="ct-kicker">{cita.over ? "TU CITA" : cancelled ? "CITA CANCELADA" : waiting ? "FALTA EL ABONO" : "TU PRÓXIMA CITA"}</p>
         <h1 className="mf-display ct-title">{cita.firstName ? `HOLA, ${cita.firstName.toLocaleUpperCase("es-CL")}` : "TU CITA"}</h1>

@@ -3,7 +3,8 @@ import { stampState } from "./caja";
 import { q, tx } from "./db";
 import { getShop } from "./shop";
 import type { Settings } from "./types";
-import { heroPath } from "./wallet-hero";
+import { heroPath, type HeroShop } from "./wallet-hero";
+import { resolveTheme } from "./theme";
 
 // Google Wallet: the shop's "tarjeta de sellos" as a loyalty pass (one loyalty CLASS per shop, one loyalty
 // OBJECT per client of that shop). Created through the Wallet REST API with the platform's service account
@@ -90,7 +91,12 @@ export const publicSite = () =>
   (env("GOOGLE_WALLET_PUBLIC_URL") || (env("VERCEL_ENV") === "preview" && env("VERCEL_URL") ? `https://${env("VERCEL_URL")}` : "") || env("SITE_URL") || "https://barber-mafia.vercel.app").replace(/\/$/, "");
 
 // ——— what the pass shows ———
-const DARK = "#121826"; // the booking pages' background (every shop uses the same theme for now)
+const DARK = "#121826"; // the booking pages' background (the original theme)
+/** The shop's look on the pass: its own colours and logo when it set them, else the original orange + app icon. */
+export function heroShop(shop: Settings): HeroShop {
+  const theme = resolveTheme({ preset: shop.themePreset, accent: shop.themeAccent, bg: shop.themeBg });
+  return { id: shop.id, shopName: shop.shopName, ...(theme.isDefault ? {} : { accent: theme.accent, bg: theme.bg }), ...(shop.logoId ? { logoId: shop.logoId } : {}) };
+}
 type Stamps = { every: number; count: number; due: boolean };
 function progressText(s: Stamps) {
   const filled = Math.min(s.count, s.every);
@@ -111,7 +117,7 @@ function heroField(shop: Settings, s: Stamps, site: string) {
   const filled = Math.min(s.count, s.every);
   const text = filled >= s.every ? `¡Corte gratis listo! ${s.every} de ${s.every} sellos` : `${filled} de ${s.every} sellos · tu próximo corte gratis`;
   return { heroImage: {
-    sourceUri: { uri: `${site.replace(/\/$/, "")}${heroPath({ id: shop.id, shopName: shop.shopName }, { filled, every: s.every })}` },
+    sourceUri: { uri: `${site.replace(/\/$/, "")}${heroPath(heroShop(shop), { filled, every: s.every })}` },
     contentDescription: { defaultValue: { language: "es-419", value: `${text} · ${shop.shopName}`.slice(0, 120) } },
   } };
 }
@@ -125,8 +131,8 @@ function classBody(shop: Settings, site: string) {
     id: classIdFor(shop.id),
     issuerName: name,
     programName: `Tarjeta de sellos · ${name}`.slice(0, 60),
-    programLogo: { sourceUri: { uri: `${site}/icon.png` }, contentDescription: { defaultValue: { language: "es-419", value: `Logo de ${name}` } } },
-    hexBackgroundColor: DARK,
+    programLogo: { sourceUri: { uri: shop.logoId ? `${site}/api/img/${shop.logoId}?png=1` : `${site}/icon.png` }, contentDescription: { defaultValue: { language: "es-419", value: `Logo de ${name}` } } },
+    hexBackgroundColor: heroShop(shop).bg ?? DARK,
     // Default banner (0 de N) for any object without its own; every object sets its own on insert/update.
     ...(shop.stampsEvery > 0 ? heroField(shop, { every: shop.stampsEvery, count: 0, due: false }, site) : {}),
     reviewStatus: "UNDER_REVIEW",

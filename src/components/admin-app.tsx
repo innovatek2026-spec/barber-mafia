@@ -8,16 +8,19 @@ import { api, BlocksEditor, BookingList, price, ScheduleEditor, uploadPhoto } fr
 import { PlanTab, type BillingInfo } from "./plan-tab";
 import { formatCLP, plansSummary, PRICES } from "@/lib/plans";
 import { LegalLinks } from "./legal";
-import type { Barber, Block, Booking, Product, Schedule, Service, Settings } from "@/lib/types";
+import type { Barber, Block, Booking, Product, Schedule, Service, Settings, ShopLook } from "@/lib/types";
 import { CashView, DepositSettings, InstagramCard, StampsSettings, type DepositInfo } from "./caja-ui";
 import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
 import { CLIP_NONE, CLIPS, clipById, clipSrc, defaultClipFor, effectiveClip } from "@/lib/clips";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type StaffSheet } from "./staff-tools";
+import { LogoSettings, ThemeSettings } from "./brand-settings";
+import { ShopBadge } from "./shop-badge";
+import type { CSSProperties } from "react";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
-type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
+type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; look?: ShopLook; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
   products: Product[]; rewards: string[]; deposit: DepositInfo };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
 type Tab = "agenda" | "reservas" | "caja" | "ganancias" | "clientes" | "barberos" | "servicios" | "barberia" | "plan";
@@ -187,9 +190,9 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
   const b = data.billing;
   const suspended = !b.exempt && b.status === "suspended";
   return (
-    <main className="pk">
+    <main className="pk" style={data.look?.panelVars as CSSProperties | undefined}>
       <header className="pk-header">
-        <div><small>Panel</small><strong>{data.settings.shopName}</strong></div>
+        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.settings.shopName} size={36} />}<div><small>Panel</small><strong>{data.settings.shopName}</strong></div></div>
         <div className="pk-header-actions">
           {data.superAdmin && <Link href="/super" className="pk-link">Super</Link>}
           <Link href={`/${data.settings.slug}`} target="_blank" className="pk-link">Ver página</Link>
@@ -215,7 +218,7 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       {tab === "clientes" && <ClientsView post={post} owner shopName={data.settings.shopName} slug={data.settings.slug} say={say} onOpen={(c) => setSheet({ kind: "client", phone: c.phone, name: c.name })} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
       {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
-      {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} />}
+      {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} refresh={refresh} say={say} />}
       {tab === "plan" && <PlanTab data={data} act={act} say={say} />}
       <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services.filter((s) => s.active)} barbers={data.barbers.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
         bookings={data.bookings} today={data.today} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} after={(msg) => { say(msg); void refresh(); }} say={say}
@@ -540,7 +543,7 @@ function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, 
   );
 }
 
-function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void; link: string; onDeleted: () => void }) {
+function ShopTab({ data, act, safe, link, onDeleted, refresh, say }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void; link: string; onDeleted: () => void; refresh: () => Promise<void>; say: (t: string) => void }) {
   const s = data.settings;
   const [confirmSlug, setConfirmSlug] = useState("");
   const [deleteError, setDeleteError] = useState("");
@@ -572,6 +575,10 @@ function ShopTab({ data, act, safe, link, onDeleted }: { data: Data; act: (b: Re
         {error && <p className="pk-error">{error}</p>}
         <button type="button" className="pk-btn wide" disabled={busy} onClick={async () => { const whatsapp = toChileMobile(form.whatsapp); if (!whatsapp) { setError(form.whatsapp.trim() ? "Revisa el WhatsApp de la barbería: debe ser un celular chileno (ej: +56 9 4426 8291)." : "Escribe el WhatsApp de la barbería (ej: +56 9 4426 8291)."); return; } const parts = coords.trim() ? coords.split(/[,;\s]+/).filter(Boolean) : ["", ""]; if (parts.length !== 2) { setError("Revisa las coordenadas: dos números separados por coma (ej: -37.4697, -72.3537)."); return; } setForm((f) => ({ ...f, whatsapp })); setBusy(true); setError(""); try { await act({ action: "saveSettings", ...form, whatsapp, lat: parts[0], lng: parts[1] }, "Datos guardados"); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } setBusy(false); }}>Guardar datos</button>
       </div>
+      <h3 className="pk-sub" id="logo">Logo</h3>
+      <LogoSettings shopName={s.shopName} logo={data.look?.logo ?? ""} onChanged={refresh} say={say} />
+      <h3 className="pk-sub" id="colores">Colores</h3>
+      <ThemeSettings shopName={s.shopName} logo={data.look?.logo ?? ""} saved={{ preset: s.themePreset, accent: s.themeAccent, bg: s.themeBg }} act={act} />
       <h3 className="pk-sub">Pon tu link en Instagram</h3>
       <InstagramCard link={link} instagram={s.instagram} />
       <h3 className="pk-sub">Fidelización</h3>

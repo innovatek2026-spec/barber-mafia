@@ -1,5 +1,7 @@
 import { getShop } from "@/lib/shop";
 import { readHeroKey, renderHero } from "@/lib/wallet-hero";
+import { heroShop } from "@/lib/wallet";
+import { q } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -14,8 +16,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ key
   const shop = await getShop(parsed.shopId);
   if (!shop) return new Response("No encontrada", { status: 404, headers: { "Cache-Control": "no-store" } });
   try {
-    return await renderHero({ id: shop.id, shopName: shop.shopName }, { filled: parsed.filled, every: parsed.every },
-      { headers: { "Content-Type": "image/png", "Cache-Control": IMMUTABLE, "X-Content-Type-Options": "nosniff" } });
+    const [logo] = shop.logoId ? await q<{ data: Buffer }>("select data from bm_images where id = $1 and shop_id = $2", [shop.logoId, shop.id]) : [];
+    return await renderHero(heroShop(shop), { filled: parsed.filled, every: parsed.every },
+      { headers: { "Content-Type": "image/png", "Cache-Control": IMMUTABLE, "X-Content-Type-Options": "nosniff" } }, logo?.data ?? null);
   } catch (error) {
     console.error("wallet hero failed:", error instanceof Error ? error.message : "error");
     return new Response("Error", { status: 500, headers: { "Cache-Control": "no-store" } });

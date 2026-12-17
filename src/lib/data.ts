@@ -1,5 +1,5 @@
 import { q } from "./db";
-import { getShop } from "./shop";
+import { getShop, shopLook } from "./shop";
 import { effectiveClip } from "./clips";
 import type { Barber, Block, Booking, DayHours, PublicBarber, PublicService, PublicSettings, Schedule, Service, Settings } from "./types";
 import { isTime, toTime } from "./time";
@@ -31,7 +31,7 @@ export async function getSettings(shopId: number): Promise<Settings & { hasPassw
   return shop;
 }
 export const publicSettings = (s: Settings): PublicSettings => ({ slug: s.slug, shopName: s.shopName, tagline: s.tagline, city: s.city, address: s.address, whatsapp: s.whatsapp, instagram: s.instagram, bookingDays: s.bookingDays,
-  deposit: s.depositMode !== "off" && s.mpConnected && s.depositValue > 0 ? { mode: s.depositMode, value: s.depositValue } : null });
+  deposit: s.depositMode !== "off" && s.mpConnected && s.depositValue > 0 ? { mode: s.depositMode, value: s.depositValue } : null, look: shopLook(s) });
 
 const barberFrom = (r: Row): Barber => ({
   id: Number(r.id), shopId: Number(r.shop_id), name: str(r.name), specialty: str(r.specialty), bio: str(r.bio), photoId: r.photo_id ? Number(r.photo_id) : null, photo: imageUrl(r.photo_id),

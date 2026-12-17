@@ -6,7 +6,7 @@ import { fail, ok, text, toChileMobile } from "@/lib/http";
 import { addBlock, idOf, ownImage, setBookingStatus } from "@/lib/manage";
 import { hashPassword } from "@/lib/passwords";
 import { bookingPush, fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/push";
-import { isSuspended } from "@/lib/shop";
+import { isSuspended, shopLook } from "@/lib/shop";
 import { noticeInfo, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered } from "@/lib/wallet";
 import { clientList } from "@/lib/clients";
 import { after, NextResponse } from "next/server";
@@ -33,7 +33,7 @@ export async function GET() {
     listProducts(shop.id, true),
     rewardPhones(shop.id, shop.stampsEvery),
   ]);
-  return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady(),
+  return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, look: shopLook(shop), suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady(),
     slotStep: shop.slotStep, services: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })), products, rewards, stampsEvery: shop.stampsEvery });
 }
 

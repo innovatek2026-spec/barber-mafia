@@ -11,6 +11,7 @@ import { LegalLinks, LegalNotice } from "@/components/legal";
 import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
 import { clipById, clipSrc } from "@/lib/clips";
+import { ShopBadge } from "./shop-badge";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
@@ -286,8 +287,8 @@ export default function Booking({ settings, services, barbers, today, closedDays
 
   if (!barber || services.length === 0) {
     return (
-      <main className="mf">
-        <Header shopName={shopName} home={`/${settings.slug}`} step="barber" onHome={() => undefined} onBookings={() => undefined} />
+      <main className="mf" style={settings.look.vars as CSSProperties}>
+        <Header shopName={shopName} look={settings.look} home={`/${settings.slug}`} step="barber" onHome={() => undefined} onBookings={() => undefined} />
         <section className="mf-empty"><Display>{shopName}</Display><p>Aún no hay horas disponibles para reservar en línea.</p>{helpLink && <a className="mf-help" href={helpLink} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /> <i /> Escríbenos por WhatsApp</a>}</section>
       </main>
     );
@@ -320,7 +321,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
   }
 
   return (
-    <main className={`mf step-${step}`}>
+    <main className={`mf step-${step}`} style={settings.look.vars as CSSProperties}>
       {splash && (
         <div className="mf-splash" aria-hidden="true">
           <div>
@@ -331,7 +332,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           </div>
         </div>
       )}
-      <Header shopName={shopName} home={`/${settings.slug}`} step={step} onHome={() => go("barber")} onBookings={() => go(serviceId ? "date" : "service")} />
+      <Header shopName={shopName} look={settings.look} home={`/${settings.slug}`} step={step} onHome={() => go("barber")} onBookings={() => go(serviceId ? "date" : "service")} />
 
       {step === "barber" && (
         <section className="mf-barber" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} aria-label="Elige tu barbero">
@@ -526,11 +527,11 @@ export default function Booking({ settings, services, barbers, today, closedDays
   );
 }
 
-function Header({ shopName, home: homeHref, step, onHome, onBookings }: { shopName: string; home: string; step: Step; onHome: () => void; onBookings: () => void }) {
+function Header({ shopName, look, home: homeHref, step, onHome, onBookings }: { shopName: string; look: PublicSettings["look"]; home: string; step: Step; onHome: () => void; onBookings: () => void }) {
   const home = step === "barber";
   return (
     <header className="mf-header">
-      <Link href={homeHref} className="mf-brand" aria-label={`${shopName}, ir al inicio`}><span>{shopName}</span></Link>
+      <Link href={homeHref} className="mf-brand" aria-label={`${shopName}, ir al inicio`}><ShopBadge logo={look.logo} initials={look.initials} name={shopName} /><span>{shopName}</span></Link>
       <nav aria-label="Reserva">
         <button type="button" className={home ? "active" : ""} aria-current={home ? "page" : undefined} onClick={onHome}>Inicio</button>
         <button type="button" className={!home ? "active" : ""} aria-current={!home ? "page" : undefined} onClick={onBookings} disabled={step === "done"}>Reservas</button>

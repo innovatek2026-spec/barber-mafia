@@ -22,6 +22,8 @@ import { DEFAULT_GREETING, waBotEnabled, waStatus } from "@/lib/whatsapp";
 import type { Settings } from "@/lib/types";
 import { noticeInfo, refreshWalletClass, sendWalletNotice, staffWalletLink, syncWalletForBooking, walletOffered, walletReady } from "@/lib/wallet";
 import { clientList, clientsCsv } from "@/lib/clients";
+import { themeToSave } from "@/lib/theme";
+import { shopLook } from "@/lib/shop";
 import { after, NextResponse } from "next/server";
 import { sendStampCode, StampCodeError } from "@/lib/stamp-code";
 
@@ -58,7 +60,7 @@ export async function GET(request: Request) {
     depositStatus(shopId),
   ]);
   const { ownerEmail, ...settings } = ctx.shop;
-  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), mailReady: mailReady(), walletReady: walletReady(), barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit });
+  return ok({ today, settings: { ...settings, ownerEmail }, superAdmin: Boolean(ctx.session.sa), look: shopLook(ctx.shop), mailReady: mailReady(), walletReady: walletReady(), barbers, services, blocks, bookings, whatsapp, billing, products, rewards, deposit });
 }
 
 export async function POST(request: Request) {
@@ -119,6 +121,16 @@ async function run(shop: Settings, body: Record<string, unknown>, request: Reque
       const coordsChanged = coords !== undefined && ((coords?.lat ?? null) !== shop.lat || (coords?.lng ?? null) !== shop.lng);
       if (shopName !== shop.shopName || coordsChanged) { const site = origin(request); after(() => refreshWalletClass(shopId, site).then(() => undefined)); }
       return null;
+    }
+    case "saveTheme": {
+      // Colores: a palette, own colours (checked for contrast here too), or back to the original look.
+      const theme = themeToSave(body.reset === true ? null : { preset: body.preset as string | null, accent: body.accent as string | null, bg: body.bg as string | null });
+      if ("error" in theme) return theme.error;
+      await q("update bm_shops set theme_preset=$1, theme_accent=$2, theme_bg=$3, updated_at=now() where id=$4", [theme.preset, theme.accent, theme.bg, shopId]);
+      // Google Wallet: the pass background/accent follow the shop's colours (best effort, after the answer).
+      const site = origin(request);
+      after(() => refreshWalletClass(shopId, site).then(() => undefined));
+      return { ok: true, theme };
     }
     case "saveWhatsapp": {
       const greeting = typeof body.greeting === "string" ? body.greeting.replace(/\r/g, "").trim().slice(0, 900) : "";

@@ -4,7 +4,7 @@ import { stampState } from "./caja";
 import { q } from "./db";
 import { checkDeposit, expireHolds, startDepositCheckout } from "./deposit";
 import { sendBarberPush, pushDay } from "./push";
-import { getShop } from "./shop";
+import { getShop, shopLook } from "./shop";
 import { nowInChile, toTime } from "./time";
 import { walletOffered } from "./wallet";
 import { activeStampCode } from "./stamp-code";
@@ -44,7 +44,7 @@ export async function citaByToken(token: string, checkPayment = false) {
   const stampCode = stamps && ["confirmada", "realizada"].includes(String(row.status)) ? await activeStampCode(shopId, Number(row.id)).catch(() => null) : null;
   return {
     id: Number(row.id),
-    shop: { name: shop.shopName, slug: shop.slug, whatsapp: shop.whatsapp, address: [shop.address, shop.city].filter(Boolean).join(", ") },
+    shop: { name: shop.shopName, slug: shop.slug, whatsapp: shop.whatsapp, address: [shop.address, shop.city].filter(Boolean).join(", "), look: shopLook(shop) },
     barber: String(row.barber_name), service: String(row.service_name), price: Number(row.price),
     date: String(row.day), time: toTime(Number(row.start_min)), endTime: toTime(Number(row.end_min)),
     firstName: String(row.client_name).replace(/^\(.*?\)\s*/, "").trim().split(/\s+/)[0] ?? "",

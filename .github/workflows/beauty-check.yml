@@ -14,4 +14,5 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Production
-        run: curl -sS -m 40 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" https://barber-mafia.vercel.app/api/beauty/check || true
+        run: |
+          curl -sS -m 40 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" https://barber-mafia.vercel.app/api/beauty/check || true

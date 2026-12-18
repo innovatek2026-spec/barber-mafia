@@ -9,7 +9,7 @@ import { superEmail } from "@/lib/platform";
 import { fcmReady, registerSuperDevice, sendSuperPush, SHOP_PHOTO_SQL, shopImageUrl, superDeviceCount, unregisterSuperDevice } from "@/lib/push";
 import { adminLog, deleteShop, shopDeletionPreview } from "@/lib/super-admin";
 import { after } from "next/server";
-import { beautyOverview, checkNewBeautyShops } from "@/lib/beauty";
+import { beautyAdminLog, beautyAdminReady, beautyDeletionPreview, beautyOverview, checkNewBeautyShops, deleteBeautyShop } from "@/lib/beauty";
 
 export const dynamic = "force-dynamic";
 
@@ -33,11 +33,17 @@ export async function GET(request: Request) {
     const shop = await shopDeletionPreview(preview);
     return shop ? ok({ preview: shop }) : fail("Esa barbería ya no existe.", 404);
   }
+  // "Eliminar local" of a Beauty Mafia local: Beauty Mafia's own preview (asked server-to-server).
+  const beautyPreview = int(new URL(request.url).searchParams.get("beautyDeletePreview"));
+  if (beautyPreview) {
+    const answer = await beautyDeletionPreview(beautyPreview);
+    return Response.json(answer.data, { status: answer.status, headers: { "Cache-Control": "no-store" } });
+  }
   // Beauty Mafia locales (read only from its schema; never breaks the barbershops' panel) + a check for new ones.
-  const [overview, devices, log, beauty] = await Promise.all([superOverview(), superDeviceCount(superEmail()), adminLog(20), beautyOverview()]);
+  const [overview, devices, log, beauty, beautyLog] = await Promise.all([superOverview(), superDeviceCount(superEmail()), adminLog(20), beautyOverview(), beautyAdminLog(20)]);
   const site = originOf(request);
   try { after(() => checkNewBeautyShops(superEmail(), site, 15).then(() => undefined)); } catch { /* outside a request scope */ }
-  return ok({ ...overview, paymentsReady: mpReady(), push: { ready: fcmReady(), devices }, log, beauty });
+  return ok({ ...overview, paymentsReady: mpReady(), push: { ready: fcmReady(), devices }, log, beauty: { ...beauty, log: beautyLog, canDelete: beautyAdminReady() } });
 }
 
 export async function POST(request: Request) {
@@ -76,6 +82,11 @@ export async function POST(request: Request) {
       const done = await deleteShop(shopId, { confirm: body.confirm, forceMp: body.forceMp, actor: superEmail() });
       if (!done.ok) return Response.json({ error: done.error, mpActive: done.mpActive ?? false }, { status: done.status ?? 400, headers: { "Cache-Control": "no-store" } });
       return ok({ mpCancelled: done.mpCancelled, log: done.log });
+    }
+    case "deleteBeautyShop": {
+      // Deleted by Beauty Mafia itself (see lib/beauty.ts); protected locales refused here first.
+      const answer = await deleteBeautyShop(shopId, { confirm: body.confirm, forceMp: body.forceMp, actor: superEmail() });
+      return Response.json(answer.data, { status: answer.status, headers: { "Cache-Control": "no-store" } });
     }
     case "resyncDemo": {
       // Copies again what the old single-shop app holds into shop 1 (run right before going live).

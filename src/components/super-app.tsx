@@ -17,7 +17,8 @@ type BeautyShop = {
   id: number; slug: string; name: string; type: string; city: string; ownerEmail: string; whatsapp: string; status: string; exempt: boolean; createdAt: string | null; emailVerified: boolean;
   trialEndsAt: string | null; paidUntil: string | null; plan: string | null; planLabel: string | null; mpStatus: string | null; professionals: number; services: number; bookings: number; photo: string; page: string; mrr: number;
 };
-type Beauty = { available: boolean; site: string; shops: BeautyShop[]; counts: { all: number; trial: number; active: number; suspended: number; exempt: number; today: number; week: number }; mrr: number; error?: string };
+type Beauty = { available: boolean; site: string; shops: BeautyShop[]; counts: { all: number; trial: number; active: number; suspended: number; exempt: number; today: number; week: number }; mrr: number; error?: string;
+  /** Beauty Mafia's deletion log (read only) and whether this environment can ask Beauty Mafia to delete a local. */ log?: LogEntry[]; canDelete?: boolean };
 type Product = "barber" | "beauty";
 type Data = {
   push?: { ready: boolean; devices: number }; log?: LogEntry[]; beauty?: Beauty;
@@ -127,7 +128,7 @@ export default function SuperApp() {
       </header>
       <ProductTabs product={product} setProduct={setProduct} barber={data.shops.length} beauty={data.beauty} />
       {product === "beauty" ? (
-        <BeautyView beauty={data.beauty} updatedAt={updatedAt} push={data.push} say={(t) => { setToast(t); window.setTimeout(() => setToast(""), 3500); }} />
+        <BeautyView beauty={data.beauty} updatedAt={updatedAt} push={data.push} reload={load} say={(t) => { setToast(t); window.setTimeout(() => setToast(""), 3500); }} />
       ) : (
       <section className="pk-section">
         <div className="pk-stats pk-super-stats">
@@ -492,8 +493,8 @@ function beautySummary(s: BeautyShop) {
   return [s.paidUntil ? `Pagado hasta ${fmt(s.paidUntil)}` : "Sin pagos", s.planLabel ? `plan ${s.planLabel}` : ""].filter(Boolean).join(" · ");
 }
 
-/** Beauty Mafia's locales, read only (they are managed from Beauty Mafia's own panel). */
-function BeautyView({ beauty, updatedAt, push, say }: { beauty?: Beauty; updatedAt: Date | null; push?: { ready: boolean; devices: number }; say: (t: string) => void }) {
+/** Beauty Mafia's locales: seen here and deletable ("Eliminar local", done by Beauty Mafia itself); the rest is managed from Beauty Mafia's own panel. */
+function BeautyView({ beauty, updatedAt, push, reload, say }: { beauty?: Beauty; updatedAt: Date | null; push?: { ready: boolean; devices: number }; reload: () => Promise<unknown>; say: (t: string) => void }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<BeautyFilter>("all");
   const [busy, setBusy] = useState(false);
@@ -537,12 +538,12 @@ function BeautyView({ beauty, updatedAt, push, say }: { beauty?: Beauty; updated
         <p className="pk-muted">{list.length} de {c.all} local(es) · más recientes primero{updatedAt ? ` · actualizado ${updatedAt.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" })}` : ""}</p>
       </div>
       <div className="pk-list">
-        {list.map((s) => <BeautyRow key={s.id} shop={s} />)}
+        {list.map((s) => <BeautyRow key={s.id} shop={s} canDelete={beauty.canDelete !== false} reload={reload} say={say} />)}
         {!list.length && <p className="pk-muted pk-empty">Ningún local coincide.</p>}
       </div>
       <section className="pk-card pk-push-card pk-beauty-note" aria-label="Avisos de Beauty Mafia">
         <strong>Avisos de locales nuevos 💅</strong>
-        <p className="pk-hint">Cuando un local se registra en Beauty Mafia te llega «Nuevo local en Beauty Mafia: nombre» con el mismo sonido de moneda que las barberías nuevas. Aquí solo se ven: se administran desde el panel de Beauty Mafia.</p>
+        <p className="pk-hint">Cuando un local se registra en Beauty Mafia te llega «Nuevo local en Beauty Mafia: nombre» con el mismo sonido de moneda que las barberías nuevas. Desde aquí puedes eliminar un local; lo demás se administra desde el panel de Beauty Mafia.</p>
         {push?.ready && push.devices > 0 && (
           <div className="pk-row-inline">
             <button type="button" className="pk-btn small ghost" disabled={busy} onClick={async () => {
@@ -555,11 +556,22 @@ function BeautyView({ beauty, updatedAt, push, say }: { beauty?: Beauty; updated
         )}
         <a className="pk-link" href={`${beauty.site}/super`} target="_blank" rel="noopener noreferrer">Abrir panel de Beauty Mafia ↗</a>
       </section>
+      {beauty.log && beauty.log.length > 0 && (
+        <details className="pk-card pk-beauty-log" style={{ marginTop: 16 }}>
+          <summary>Registro de eliminaciones de Beauty Mafia ({beauty.log.length})</summary>
+          <ul className="pk-log">
+            {beauty.log.map((l) => (
+              <li key={l.id}><b>{l.name}</b> (/{l.slug}, #{l.shopId}) · {new Date(l.at).toLocaleString("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} · {l.actor}
+                {l.detail?.mpCancelled ? " · suscripción MP cancelada" : ""}{l.detail?.forcedWithMp ? " · ⚠ MP no se pudo cancelar" : ""}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
 
-function BeautyRow({ shop: s }: { shop: BeautyShop }) {
+function BeautyRow({ shop: s, canDelete, reload, say }: { shop: BeautyShop; canDelete: boolean; reload: () => Promise<unknown>; say: (t: string) => void }) {
   const wa = s.whatsapp.replace(/\D/g, "");
   const fresh = time(s.createdAt) > Date.now() - 86_400_000;
   return (
@@ -591,9 +603,74 @@ function BeautyRow({ shop: s }: { shop: BeautyShop }) {
             </>
           )}
         </dl>
-        <p className="pk-protected">Solo lectura: este local se administra desde el panel de Beauty Mafia.</p>
+        <p className="pk-hint pk-beauty-managed">Estado, prueba y pagos de este local se administran desde el panel de Beauty Mafia.</p>
+        {s.exempt || s.id === 1 ? <p className="pk-protected">🔒 Local protegido (demo/exento): no se puede eliminar.</p>
+          : canDelete ? <DeleteBeautyShop shop={s} reload={reload} say={say} />
+          : <p className="pk-protected">Eliminar no está disponible en este ambiente (falta configurar el acceso a Beauty Mafia).</p>}
       </div>
     </details>
+  );
+}
+
+type BeautyPreview = Preview & { protected?: boolean; counts: Preview["counts"] };
+
+/** "Eliminar local" (Beauty Mafia): same flow as "Eliminar barbería"; the deletion itself runs in Beauty Mafia. */
+function DeleteBeautyShop({ shop: s, reload, say }: { shop: BeautyShop; reload: () => Promise<unknown>; say: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<BeautyPreview | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [needForce, setNeedForce] = useState(false);
+  const norm2 = (t: string) => norm(t).trim();
+  const matches = typed.trim() !== "" && (norm2(typed) === norm2(s.slug) || norm2(typed) === norm2(s.name));
+  async function start() {
+    setOpen(true); setError(""); setTyped(""); setNeedForce(false); setPreview(null);
+    try { setPreview((await api<{ preview: BeautyPreview }>(`/api/super?beautyDeletePreview=${s.id}`)).preview); }
+    catch (e) { setError(e instanceof Error ? e.message : "No pudimos cargar."); }
+  }
+  async function run(force: boolean) {
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ mpCancelled?: boolean }>("/api/super", { action: "deleteBeautyShop", shopId: s.id, confirm: typed, forceMp: force });
+      say(`Local «${s.name}» eliminado de Beauty Mafia${r.mpCancelled ? " · suscripción de Mercado Pago cancelada" : ""}`);
+      setOpen(false);
+      await reload();
+    } catch (e) {
+      if ((e as { status?: number }).status === 409) setNeedForce(true);
+      setError(e instanceof Error ? e.message : "No se pudo eliminar.");
+    }
+    setBusy(false);
+  }
+  if (!open) return <div className="pk-danger-zone"><button type="button" className="pk-btn small danger" onClick={() => void start()}>Eliminar local</button></div>;
+  const c = preview?.counts;
+  const paid = preview ? preview.mpActive || preview.paidAhead : s.mpStatus === "authorized";
+  if (preview?.protected) return <p className="pk-protected">🔒 Local protegido (demo/exento): no se puede eliminar.</p>;
+  return (
+    <div className="pk-danger-zone" role="group" aria-label={`Eliminar ${s.name}`}>
+      <strong>Eliminar «{s.name}» de Beauty Mafia para siempre</strong>
+      <p className="pk-hint">Se borran el local y todos sus datos en Beauty Mafia. No se puede deshacer.</p>
+      {c ? (
+        <ul>
+          <li>{c.barbers} profesional(es), {c.services} servicio(s), {c.products} producto(s)</li>
+          <li>{c.bookings} reserva(s) de {c.clients} cliente(s), {c.notes} nota(s) de clientes</li>
+          <li>{c.payments} pago(s) registrados, {c.images} imagen(es), {c.walletPasses} tarjeta(s) Wallet</li>
+          <li>Accesos de la dueña/o y de sus profesionales (dejan de funcionar)</li>
+        </ul>
+      ) : !error && <p className="pk-muted">Cargando…</p>}
+      {paid && (
+        <p className="pk-danger-warn">⚠ Tiene un plan pagado{preview?.paidUntil && preview.paidAhead ? ` hasta ${fmt(preview.paidUntil)}` : ""}{preview?.mpActive ? ` y una suscripción de Mercado Pago (${preview.mpStatus}). Se cancelará en Mercado Pago antes de borrar.` : "."} Lo ya pagado no se reembolsa automáticamente.</p>
+      )}
+      <label><span>Escribe <b>{s.slug}</b> para confirmar</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={s.slug} aria-label="Confirmar enlace del local" />
+      </label>
+      {error && <p className="pk-error">{error}</p>}
+      <div className="pk-super-act">
+        <button type="button" className="pk-btn small ghost" disabled={busy} onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="button" className="pk-btn small danger" disabled={!matches || busy || !preview} onClick={() => void run(false)}>{busy ? "Eliminando…" : "Eliminar definitivamente"}</button>
+      </div>
+      {needForce && <button type="button" className="pk-btn small danger" disabled={!matches || busy} onClick={() => void run(true)}>Eliminar igual (la suscripción de MP podría seguir activa)</button>}
+    </div>
   );
 }
 

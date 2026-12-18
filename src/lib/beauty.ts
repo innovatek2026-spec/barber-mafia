@@ -38,11 +38,12 @@ const PHOTO_SQL = `coalesce(s.logo_id, (select b.photo_id from ${BEAUTY_SCHEMA}.
  * transaction pooler and never interleaves with other queries. No bind parameters: callers inline validated
  * integers only. null when bty_saas is not in this database.
  */
-export async function beautyRead<T = Row>(select: string): Promise<T[] | null> {
+export async function beautyRead<T = Row>(select: string, needs: string[] = []): Promise<T[] | null> {
   const client = await pool().connect();
   let open = false;
   try {
-    const { rows } = await client.query(`select to_regclass('${BEAUTY_SCHEMA}.bm_shops') is not null and to_regclass('${BEAUTY_SCHEMA}.bm_subscriptions') is not null as ok`);
+    const tables = ["bm_shops", "bm_subscriptions", ...needs.filter((t) => /^bm_[a-z_]+$/.test(t))];
+    const { rows } = await client.query(`select ${tables.map((t) => `to_regclass('${BEAUTY_SCHEMA}.${t}') is not null`).join(" and ")} as ok`);
     if (!rows[0]?.ok) return null;
     open = true;
     const results = (await client.query(`begin read only; set local statement_timeout = 8000; ${select}; rollback`)) as unknown as { rows: T[] }[];
@@ -199,5 +200,74 @@ export async function scheduleBeautyTick(superEmail: string, origin = "") {
     after(() => beautyTick(superEmail, origin).then(() => undefined));
   } catch {
     void beautyTick(superEmail, origin).catch(() => undefined);
+  }
+}
+
+// ——— Deleting a Beauty Mafia local from /super ———
+// The deletion runs in Beauty Mafia itself (its /api/platform/shops, same code as its own /super: preview, typed
+// confirmation, demo/exempt protection, Mercado Pago cancellation with its own token, its bm_admin_log), called
+// server-to-server with "Authorization: Bearer <PLATFORM_ADMIN_SECRET>" (same secret in both Vercel projects).
+// Barber Mafia still never writes to bty_saas; it only refuses protected locales before asking (double lock).
+
+/** Beauty Mafia's API: BEAUTY_API_URL, else its production site from production and its preview from everywhere else. */
+export const beautyApiBase = () =>
+  (process.env.BEAUTY_API_URL?.trim() || (process.env.VERCEL_ENV === "production" ? "https://beauty-mafia.vercel.app" : "https://beauty-mafia-saas.vercel.app")).replace(/\/+$/, "");
+const platformSecret = () => process.env.PLATFORM_ADMIN_SECRET?.trim() ?? "";
+/** Whether this environment can ask Beauty Mafia to delete a local. */
+export const beautyAdminReady = () => platformSecret().length >= 32;
+
+export type BeautyAdminAnswer = { status: number; data: Record<string, unknown> };
+
+async function beautyAdmin(method: "GET" | "POST", query: string, body?: Record<string, unknown>): Promise<BeautyAdminAnswer> {
+  if (!beautyAdminReady()) return { status: 503, data: { error: "Falta configurar el acceso a Beauty Mafia en este ambiente (PLATFORM_ADMIN_SECRET)." } };
+  try {
+    const res = await fetch(`${beautyApiBase()}/api/platform/shops${query}`, {
+      method, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25_000),
+      headers: { Authorization: `Bearer ${platformSecret()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data || typeof data !== "object") return { status: 502, data: { error: "Beauty Mafia respondió algo inesperado. No se eliminó nada." } };
+    return { status: res.status, data };
+  } catch (error) {
+    console.error("beauty admin call failed:", error instanceof Error ? error.message : error);
+    return { status: 502, data: { error: "No pudimos contactar a Beauty Mafia. Inténtalo de nuevo en un momento." } };
+  }
+}
+
+/** The local as Barber Mafia reads it (read only): null when it does not exist. Protected = demo (id 1) or exempt. */
+async function beautyLocal(id: number) {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const rows = await beautyRead<{ id: number; slug: string; exempt: boolean }>(`select id, slug, exempt from ${BEAUTY_SCHEMA}.bm_shops where id = ${Number(id)}`);
+  const row = rows?.[0];
+  return row ? { id: Number(row.id), slug: String(row.slug), protected: Boolean(row.exempt) || Number(row.id) === BEAUTY_DEMO_ID } : null;
+}
+export const BEAUTY_DEMO_ID = 1;
+
+/** What deleting a Beauty Mafia local would remove (Beauty Mafia's own preview). */
+export async function beautyDeletionPreview(id: number): Promise<BeautyAdminAnswer> {
+  if (!Number.isSafeInteger(id) || id <= 0) return { status: 400, data: { error: "Local no válido." } };
+  return beautyAdmin("GET", `?preview=${id}`);
+}
+
+/** Deletes a Beauty Mafia local through Beauty Mafia. Protected locales are refused here too, before any call. */
+export async function deleteBeautyShop(id: number, input: { confirm: unknown; forceMp?: unknown; actor: string }): Promise<BeautyAdminAnswer> {
+  if (!Number.isSafeInteger(id) || id <= 0) return { status: 400, data: { error: "Local no válido." } };
+  const local = await beautyLocal(id).catch(() => undefined);
+  if (local === null) return { status: 404, data: { error: "Ese local ya no existe." } };
+  if (local?.protected) return { status: 403, data: { error: "Este local está protegido y no se puede eliminar." } };
+  const answer = await beautyAdmin("POST", "", { action: "deleteShop", shopId: id, confirm: typeof input.confirm === "string" ? input.confirm.slice(0, 200) : "", forceMp: input.forceMp === true, actor: input.actor });
+  if (answer.status === 200) console.log(`super: Beauty Mafia local ${id}${local ? ` (${local.slug})` : ""} deleted through Beauty Mafia by ${input.actor}`);
+  return answer;
+}
+
+export type BeautyLogEntry = { id: number; at: string; actor: string; action: string; shopId: number | null; slug: string; name: string; detail: Record<string, unknown> };
+/** Beauty Mafia's deletion log (its bm_admin_log), read only. [] when unavailable. */
+export async function beautyAdminLog(limit = 20): Promise<BeautyLogEntry[]> {
+  try {
+    const rows = await beautyRead(`select id, at, actor, action, shop_id, shop_slug, shop_name, detail from ${BEAUTY_SCHEMA}.bm_admin_log order by at desc, id desc limit ${Math.max(1, Math.min(50, Math.floor(limit)))}`, ["bm_admin_log"]);
+    return (rows ?? []).map((r) => ({ id: Number(r.id), at: new Date(String(r.at)).toISOString(), actor: String(r.actor), action: String(r.action), shopId: r.shop_id === null ? null : Number(r.shop_id), slug: String(r.shop_slug), name: String(r.shop_name), detail: (r.detail ?? {}) as Record<string, unknown> }));
+  } catch {
+    return [];
   }
 }

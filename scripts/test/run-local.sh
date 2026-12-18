@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../.."
 PGPORT=${PGPORT:-54331}; APPPORT=${APPPORT:-3100}; WAPORT=${WAPORT:-3999}; MPPORT=${MPPORT:-3998}
 TMP=$(mktemp -d)
 export MAIL_OUTBOX="$TMP/outbox.jsonl"; export CRON_SECRET=local-cron-secret
+# "Eliminar local" of Beauty Mafia: the app calls a fake Beauty Mafia (started by beauty-delete-test.mjs) with this secret.
+BEAUTYMOCKPORT=${BEAUTYMOCKPORT:-3994}; export PLATFORM_ADMIN_SECRET=local-platform-admin-secret-0123456789abcdef BEAUTY_API_URL="http://127.0.0.1:${BEAUTYMOCKPORT}"
 touch "$MAIL_OUTBOX"
 export DATABASE_URL="postgres://postgres:postgres@127.0.0.1:${PGPORT}/postgres"
 export SUPER_PASSWORD=${SUPER_PASSWORD:-demo-password-123}
@@ -64,6 +66,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" FCM_LOG="$FCM_LOG"
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" node scripts/test/servicios-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Beauty Mafia's locales in /super (read only from a local copy of its bty_saas schema) + "Nuevo local en Beauty Mafia" push (fake FCM).
 BASE="http://127.0.0.1:${APPPORT}" FCM_LOG="$FCM_LOG" CRON_SECRET="$CRON_SECRET" SUPER_EMAIL=cristian.chavarria26@gmail.com SUPER_PASSWORD="$SUPER_PASSWORD" node scripts/test/beauty-super-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# "Eliminar local" of Beauty Mafia from /super (through a fake Beauty Mafia /api/platform/shops + shared secret).
+BASE="http://127.0.0.1:${APPPORT}" SUPER_EMAIL=cristian.chavarria26@gmail.com SUPER_PASSWORD="$SUPER_PASSWORD" BEAUTY_MOCK_PORT="$BEAUTYMOCKPORT" node scripts/test/beauty-delete-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

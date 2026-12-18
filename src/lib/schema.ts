@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -425,10 +425,32 @@ create index if not exists bm_barber_services_barber on bm_barber_services (shop
 create index if not exists bm_barber_services_pending on bm_barber_services (shop_id) where pending is not null and not deleted;
 select setval(pg_get_serial_sequence('bm_barber_services', 'id'), greatest(coalesce((select max(id) from bm_barber_services), 1), 5000000));
 -- v11: which barber service a booking used (null = a shop service, service_id). Price/duration are copied into the booking as before.
-alter table bm_bookings add column if not exists barber_service_id int
+alter table bm_bookings add column if not exists barber_service_id int;
+-- v12: Beauty Mafia locales in /super. Beauty Mafia (schema bty_saas, same database) is only READ, never written
+-- from here; what Barber Mafia remembers about it lives on this side: bm_beauty_watch (one row: when watching
+-- started, so locales registered before it never ring; last_check_at = throttle shared by every instance) and
+-- bm_beauty_seen (one row per Beauty Mafia local already handled; the insert is the claim, so only one instance
+-- or deployment ever sends its "Nuevo local en Beauty Mafia" push). Additive only: the v11 code ignores both.
+create table if not exists bm_beauty_watch (
+  id int primary key default 1 check (id = 1),
+  started_at timestamptz not null default now(),
+  last_check_at timestamptz not null default 'epoch'
+);
+insert into bm_beauty_watch (id) values (1) on conflict (id) do nothing;
+create table if not exists bm_beauty_seen (
+  beauty_shop_id int primary key,
+  slug text not null default '',
+  name text not null default '',
+  shop_created_at timestamptz,
+  seen_at timestamptz not null default now(),
+  notified boolean not null default false,
+  push_sent int not null default 0,
+  push_devices int not null default 0,
+  push_error text not null default ''
+)
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes", "bm_super_devices", "bm_admin_log", "bm_barber_services"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes", "bm_super_devices", "bm_admin_log", "bm_barber_services", "bm_beauty_watch", "bm_beauty_seen"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");

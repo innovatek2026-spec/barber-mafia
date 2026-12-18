@@ -13,8 +13,14 @@ type Shop = {
   /** The shop's logo, else its page photo (first barber photo), "" = none yet (default icon). */ logo?: string;
 };
 type LogEntry = { id: number; at: string; actor: string; action: string; shopId: number | null; slug: string; name: string; detail: Record<string, unknown> };
+type BeautyShop = {
+  id: number; slug: string; name: string; type: string; city: string; ownerEmail: string; whatsapp: string; status: string; exempt: boolean; createdAt: string | null; emailVerified: boolean;
+  trialEndsAt: string | null; paidUntil: string | null; plan: string | null; planLabel: string | null; mpStatus: string | null; professionals: number; services: number; bookings: number; photo: string; page: string; mrr: number;
+};
+type Beauty = { available: boolean; site: string; shops: BeautyShop[]; counts: { all: number; trial: number; active: number; suspended: number; exempt: number; today: number; week: number }; mrr: number; error?: string };
+type Product = "barber" | "beauty";
 type Data = {
-  push?: { ready: boolean; devices: number }; log?: LogEntry[];
+  push?: { ready: boolean; devices: number }; log?: LogEntry[]; beauty?: Beauty;
   shops: Shop[]; mrr: number; mrrText: string; received30d: number; receivedMonth?: number; receivedAllTime?: number; paymentsCount?: number; paymentsReady: boolean;
 };
 type Filter = "all" | "trial" | "active" | "suspended" | "exempt";
@@ -38,6 +44,14 @@ export default function SuperApp() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("recent");
+  const [product, setProductState] = useState<Product>("barber");
+  useEffect(() => {
+    try {
+      const wanted = new URL(window.location.href).searchParams.get("tab") || localStorage.getItem("bmSuperTab");
+      if (wanted === "beauty") setProductState("beauty");
+    } catch {}
+  }, []);
+  const setProduct = (next: Product) => { setProductState(next); try { localStorage.setItem("bmSuperTab", next); } catch {} window.scrollTo({ top: 0 }); };
   const load = useCallback(() => {
     setLoading(true);
     return api<Data>("/api/super")
@@ -111,6 +125,10 @@ export default function SuperApp() {
           <Link href="/admin" className="pk-link">Mi panel</Link>
         </div>
       </header>
+      <ProductTabs product={product} setProduct={setProduct} barber={data.shops.length} beauty={data.beauty} />
+      {product === "beauty" ? (
+        <BeautyView beauty={data.beauty} updatedAt={updatedAt} push={data.push} say={(t) => { setToast(t); window.setTimeout(() => setToast(""), 3500); }} />
+      ) : (
       <section className="pk-section">
         <div className="pk-stats pk-super-stats">
           <div><strong>{data.shops.length}</strong><small>Barberías</small></div>
@@ -166,6 +184,7 @@ export default function SuperApp() {
           <button type="button" className="pk-btn" onClick={() => { if (confirm("¿Copiar de nuevo la barbería 1 desde la app anterior?")) void act({ action: "resyncDemo" }, "Barbería 1 copiada de nuevo"); }}>Copiar ahora</button>
         </details>
       </section>
+      )}
       {toast && <div className="pk-toast" role="status">{toast}</div>}
     </main>
   );
@@ -383,7 +402,7 @@ function PushCard({ push, native, say, reload }: { push?: { ready: boolean; devi
   return (
     <section className="pk-card pk-push-card" aria-label="Avisos de nuevas barberías">
       <strong>Avisos de nuevas barberías 💈</strong>
-      <p className="pk-hint">Cada vez que una barbería se registra y empieza su prueba de 3 días te llega una notificación con sonido de venta.</p>
+      <p className="pk-hint">Cada vez que una barbería se registra y empieza su prueba de 3 días te llega una notificación con sonido de moneda. Los locales nuevos de Beauty Mafia llegan igual (pestaña Beauty Mafia).</p>
       <p className="pk-muted">{phone}</p>
       <p className="pk-muted">{push.ready ? `${push.devices} teléfono(s) registrado(s).` : "Push no configurado en este ambiente (falta FIREBASE_SERVICE_ACCOUNT)."}</p>
       {push.ready && push.devices > 0 && (
@@ -437,4 +456,151 @@ function usePullToRefresh(onRefresh: () => Promise<unknown>) {
     };
   }, [onRefresh]);
   return { offset, ready: offset >= 70 };
+}
+
+/** Barber Mafia | Beauty Mafia: which product's locales the panel shows (the choice is remembered on this phone). */
+function ProductTabs({ product, setProduct, barber, beauty }: { product: Product; setProduct: (p: Product) => void; barber: number; beauty?: Beauty }) {
+  const fresh = beauty?.counts.today ?? 0;
+  return (
+    <nav className="pk-product-tabs" role="tablist" aria-label="Producto">
+      <button type="button" role="tab" aria-selected={product === "barber"} className={`is-barber${product === "barber" ? " active" : ""}`} onClick={() => setProduct("barber")}>
+        <span aria-hidden="true">💈</span> Barber Mafia <em>{barber}</em>
+      </button>
+      <button type="button" role="tab" aria-selected={product === "beauty"} className={`is-beauty${product === "beauty" ? " active" : ""}`} onClick={() => setProduct("beauty")}>
+        <span aria-hidden="true">💅</span> Beauty Mafia <em>{beauty?.available ? beauty.counts.all : "—"}</em>
+        {fresh > 0 && <b className="pk-product-new" title="Registrados hoy">+{fresh} hoy</b>}
+      </button>
+    </nav>
+  );
+}
+
+type BeautyFilter = "all" | "trial" | "active" | "suspended" | "exempt" | "week";
+const BEAUTY_FILTERS: { id: BeautyFilter; label: string }[] = [
+  { id: "all", label: "Todos" }, { id: "week", label: "Nuevos 7 días" }, { id: "trial", label: "En prueba" }, { id: "active", label: "Activos" }, { id: "suspended", label: "Suspendidos" }, { id: "exempt", label: "Exentos" },
+];
+const BEAUTY_STATUS: Record<string, string> = { trial: "Prueba", active: "Activo", suspended: "Suspendido" };
+const fmtFull = (iso: string | null) => (iso ? new Date(iso).toLocaleString("es-CL", { day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" }) : "—");
+
+function beautySummary(s: BeautyShop) {
+  if (s.exempt) return "Exento de pago";
+  if (s.status === "trial") {
+    const end = time(s.trialEndsAt);
+    if (!end) return "En prueba";
+    const days = Math.ceil((end - Date.now()) / 86_400_000);
+    return days >= 0 ? `Prueba hasta ${fmt(s.trialEndsAt)} (${days === 0 ? "hoy" : `${days} día(s)`})` : `Prueba vencida el ${fmt(s.trialEndsAt)}`;
+  }
+  return [s.paidUntil ? `Pagado hasta ${fmt(s.paidUntil)}` : "Sin pagos", s.planLabel ? `plan ${s.planLabel}` : ""].filter(Boolean).join(" · ");
+}
+
+/** Beauty Mafia's locales, read only (they are managed from Beauty Mafia's own panel). */
+function BeautyView({ beauty, updatedAt, push, say }: { beauty?: Beauty; updatedAt: Date | null; push?: { ready: boolean; devices: number }; say: (t: string) => void }) {
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<BeautyFilter>("all");
+  const [busy, setBusy] = useState(false);
+  const list = useMemo(() => {
+    if (!beauty) return [];
+    const words = norm(search.trim()).split(/\s+/).filter(Boolean);
+    const weekAgo = Date.now() - 7 * 86_400_000;
+    return beauty.shops.filter((s) => {
+      if (filter === "week" ? time(s.createdAt) < weekAgo : filter === "exempt" ? !s.exempt : filter !== "all" && (s.exempt || s.status !== filter)) return false;
+      if (!words.length) return true;
+      return words.every((w) => norm(`${s.name} ${s.slug} ${s.ownerEmail} ${s.city} ${s.type} ${s.id}`).includes(w));
+    });
+  }, [beauty, search, filter]);
+  if (!beauty || !beauty.available) {
+    return (
+      <section className="pk-section pk-beauty">
+        <p className="pk-banner">Beauty Mafia no está disponible desde este ambiente (no se encontró su base de datos).</p>
+      </section>
+    );
+  }
+  const c = beauty.counts;
+  const counts: Record<BeautyFilter, number> = { all: c.all, week: c.week, trial: c.trial, active: c.active, suspended: c.suspended, exempt: c.exempt };
+  return (
+    <section className="pk-section pk-beauty">
+      <div className="pk-stats pk-super-stats">
+        <div><strong>{c.all}</strong><small>Locales</small></div>
+        <div><strong>{c.today}</strong><small>Nuevos hoy · {c.week} en 7 días</small></div>
+        <div><strong>{c.trial}</strong><small>En prueba</small></div>
+        <div><strong>{c.active}</strong><small>Activos</small></div>
+        <div><strong>{c.suspended}</strong><small>Suspendidos</small></div>
+        <div className="money"><strong>{formatCLP(beauty.mrr)}</strong><small>MRR Beauty</small></div>
+      </div>
+      {beauty.error && <p className="pk-error" style={{ marginBottom: 12 }}>{beauty.error}</p>}
+      <div className="pk-super-tools">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, correo, ciudad o tipo" aria-label="Buscar local de Beauty Mafia" enterKeyHint="search" />
+        <div className="pk-chips" role="tablist" aria-label="Estado">
+          {BEAUTY_FILTERS.map((f) => (
+            <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? "active" : ""} onClick={() => setFilter(f.id)}>{f.label} <em>{counts[f.id]}</em></button>
+          ))}
+        </div>
+        <p className="pk-muted">{list.length} de {c.all} local(es) · más recientes primero{updatedAt ? ` · actualizado ${updatedAt.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", timeZone: "America/Santiago" })}` : ""}</p>
+      </div>
+      <div className="pk-list">
+        {list.map((s) => <BeautyRow key={s.id} shop={s} />)}
+        {!list.length && <p className="pk-muted pk-empty">Ningún local coincide.</p>}
+      </div>
+      <section className="pk-card pk-push-card pk-beauty-note" aria-label="Avisos de Beauty Mafia">
+        <strong>Avisos de locales nuevos 💅</strong>
+        <p className="pk-hint">Cuando un local se registra en Beauty Mafia te llega «Nuevo local en Beauty Mafia: nombre» con el mismo sonido de moneda que las barberías nuevas. Aquí solo se ven: se administran desde el panel de Beauty Mafia.</p>
+        {push?.ready && push.devices > 0 && (
+          <div className="pk-row-inline">
+            <button type="button" className="pk-btn small ghost" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { const r = await api<{ sent: number; devices: number }>("/api/super", { action: "testBeautyPush" }); say(`Aviso de prueba enviado a ${r.sent} de ${r.devices} teléfono(s)`); }
+              catch (e) { say(e instanceof Error ? e.message : "No se pudo enviar."); }
+              setBusy(false);
+            }}>Probar aviso de Beauty</button>
+          </div>
+        )}
+        <a className="pk-link" href={`${beauty.site}/super`} target="_blank" rel="noopener noreferrer">Abrir panel de Beauty Mafia ↗</a>
+      </section>
+    </section>
+  );
+}
+
+function BeautyRow({ shop: s }: { shop: BeautyShop }) {
+  const wa = s.whatsapp.replace(/\D/g, "");
+  const fresh = time(s.createdAt) > Date.now() - 86_400_000;
+  return (
+    <details className={`pk-card pk-super-row pk-beauty-row st-${s.status}`}>
+      <summary className="pk-super-head">
+        <BeautyPhoto src={s.photo} name={s.name} />
+        <div className="pk-super-title">
+          <span className="pk-beauty-tag">Beauty Mafia{fresh ? " · nuevo" : ""}</span>
+          <strong>{s.name}</strong>
+          <small>{s.type}{s.city ? ` · ${s.city}` : ""} · /{s.slug}</small>
+          <small className="pk-super-line">Registrado {fmtFull(s.createdAt)} · {beautySummary(s)}</small>
+        </div>
+        <span className={`pk-plan-pill st-${s.status}`}>{s.exempt ? "Exento" : BEAUTY_STATUS[s.status] ?? s.status}</span>
+      </summary>
+      <div className="pk-super-body">
+        <dl className="pk-super-facts">
+          <div><dt>Dueña/o</dt><dd>{s.ownerEmail ? <a href={`mailto:${s.ownerEmail}`}>{s.ownerEmail}</a> : "—"}{s.ownerEmail && !s.emailVerified ? " (correo sin verificar)" : ""}</dd></div>
+          {wa && <div><dt>WhatsApp</dt><dd><a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer">+{wa}</a></dd></div>}
+          <div><dt>Tipo</dt><dd>{s.type}</dd></div>
+          <div><dt>Página</dt><dd><a href={s.page} target="_blank" rel="noopener noreferrer">/{s.slug} ↗</a></dd></div>
+          <div><dt>Registrado</dt><dd>{fmtFull(s.createdAt)}</dd></div>
+          <div><dt>Equipo</dt><dd>{s.professionals} profesional(es) · {s.services} servicio(s) · {s.bookings} reserva(s)</dd></div>
+          {!s.exempt && (
+            <>
+              <div><dt>Prueba hasta</dt><dd>{fmt(s.trialEndsAt)}</dd></div>
+              <div><dt>Pagado hasta</dt><dd>{fmt(s.paidUntil)}</dd></div>
+              <div><dt>Plan</dt><dd>{s.planLabel ?? "—"}{s.mrr ? ` · MRR ${formatCLP(s.mrr)}` : ""}</dd></div>
+              <div><dt>Mercado Pago</dt><dd>{s.mpStatus ?? "—"}</dd></div>
+            </>
+          )}
+        </dl>
+        <p className="pk-protected">Solo lectura: este local se administra desde el panel de Beauty Mafia.</p>
+      </div>
+    </details>
+  );
+}
+
+function BeautyPhoto({ src, name }: { src: string; name: string }) {
+  const [broken, setBroken] = useState(false);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => w[0] ?? "").join("").toUpperCase() || "B";
+  // eslint-disable-next-line @next/next/no-img-element
+  if (src && !broken) return <img className="pk-super-photo pk-beauty-photo" src={src} alt={`Foto de ${name}`} width={44} height={44} loading="lazy" decoding="async" onError={() => setBroken(true)} />;
+  return <span className="pk-super-photo pk-beauty-photo is-initials" aria-hidden="true">{initials}</span>;
 }

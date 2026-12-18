@@ -1,5 +1,7 @@
 import { readSession } from "./auth";
 import { billingTick } from "./billing";
+import { scheduleBeautyTick } from "./beauty";
+import { superEmail } from "./platform";
 import { getBarber } from "./data";
 import { getShop, getShopBySlug } from "./shop";
 
@@ -8,6 +10,7 @@ export async function ownerContext() {
   const session = await readSession("owner");
   if (!session) return null;
   void billingTick();
+  void scheduleBeautyTick(superEmail());
   const shop = await getShop(session.id);
   return shop ? { session, shop } : null;
 }
@@ -17,6 +20,7 @@ export async function barberContext() {
   const session = await readSession("barber");
   if (!session || !session.s) return null;
   void billingTick();
+  void scheduleBeautyTick(superEmail());
   const [shop, barber] = await Promise.all([getShop(session.s), getBarber(session.s, session.id)]);
   if (!shop || !barber || !barber.active || !barber.hasLogin) return null;
   return { session, shop, barber };
@@ -25,5 +29,7 @@ export async function barberContext() {
 /** A shop for a public page/API by its slug (runs the billing check first, so a lapsed trial shows as suspended). */
 export async function publicShop(slug: unknown) {
   await billingTick();
+  // Also a chance to notice a new Beauty Mafia local (throttled; runs after the response).
+  void scheduleBeautyTick(superEmail());
   return getShopBySlug(slug);
 }

@@ -87,7 +87,7 @@ async function main() {
   await db.connect();
   console.log("— migración aditiva (v11)");
   const health = (await new Client().get("/api/health")).data;
-  check("schema version 11", health?.schemaVersion === 11, health);
+  check("schema version 11 or later", health?.schemaVersion >= 11, health);
   const cols = (await sql("select column_name from information_schema.columns where table_schema = 'bm_saas' and table_name = 'bm_bookings'")).map((r) => r.column_name);
   check("bm_bookings keeps every old column and only gains barber_service_id", ["service_id", "service_name", "price", "duration", "barber_name", "status", "code"].every((c) => cols.includes(c)) && cols.includes("barber_service_id"));
   const nn = await sql("select is_nullable, column_default from information_schema.columns where table_schema = 'bm_saas' and table_name = 'bm_bookings' and column_name = 'barber_service_id'");

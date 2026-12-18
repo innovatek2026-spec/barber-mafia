@@ -8,6 +8,8 @@ import { resyncLegacyShop } from "@/lib/schema";
 import { superEmail } from "@/lib/platform";
 import { fcmReady, registerSuperDevice, sendSuperPush, SHOP_PHOTO_SQL, shopImageUrl, superDeviceCount, unregisterSuperDevice } from "@/lib/push";
 import { adminLog, deleteShop, shopDeletionPreview } from "@/lib/super-admin";
+import { after } from "next/server";
+import { beautyOverview, checkNewBeautyShops } from "@/lib/beauty";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,11 @@ async function isSuper() {
   return Boolean(shop && shop.ownerEmail.toLowerCase() === superEmail());
 }
 
+const originOf = (request: Request) => {
+  const url = new URL(request.url);
+  return `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`;
+};
+
 export async function GET(request: Request) {
   if (!(await isSuper())) return fail("Solo para el administrador de la plataforma.", 403);
   const preview = int(new URL(request.url).searchParams.get("deletePreview"));
@@ -26,8 +33,11 @@ export async function GET(request: Request) {
     const shop = await shopDeletionPreview(preview);
     return shop ? ok({ preview: shop }) : fail("Esa barbería ya no existe.", 404);
   }
-  const [overview, devices, log] = await Promise.all([superOverview(), superDeviceCount(superEmail()), adminLog(20)]);
-  return ok({ ...overview, paymentsReady: mpReady(), push: { ready: fcmReady(), devices }, log });
+  // Beauty Mafia locales (read only from its schema; never breaks the barbershops' panel) + a check for new ones.
+  const [overview, devices, log, beauty] = await Promise.all([superOverview(), superDeviceCount(superEmail()), adminLog(20), beautyOverview()]);
+  const site = originOf(request);
+  try { after(() => checkNewBeautyShops(superEmail(), site, 15).then(() => undefined)); } catch { /* outside a request scope */ }
+  return ok({ ...overview, paymentsReady: mpReady(), push: { ready: fcmReady(), devices }, log, beauty });
 }
 
 export async function POST(request: Request) {
@@ -55,6 +65,11 @@ export async function POST(request: Request) {
       const origin = `${request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")}://${request.headers.get("x-forwarded-host") ?? url.host}`;
       const [withLogo] = await q<{ logo_id: string }>(`select * from (select ${SHOP_PHOTO_SQL} as logo_id, s.created_at, s.id from bm_shops s) x where logo_id is not null order by created_at desc, id desc limit 1`);
       const sent = await sendSuperPush(superEmail(), { title: "Nueva barbería 💈", body: "Prueba · así te llegará el aviso de cada barbería nueva", image: shopImageUrl(origin, withLogo ? Number(withLogo.logo_id) : null) }, "test");
+      return ok({ sent: sent.sent, devices: sent.devices, errors: sent.errors });
+    }
+    case "testBeautyPush": {
+      if (!fcmReady()) return fail("El push no está configurado en este ambiente (falta FIREBASE_SERVICE_ACCOUNT).", 503);
+      const sent = await sendSuperPush(superEmail(), { title: "Nuevo local en Beauty Mafia: Prueba", body: "Así te llegará el aviso de cada local nuevo de Beauty Mafia" }, "test");
       return ok({ sent: sent.sent, devices: sent.devices, errors: sent.errors });
     }
     case "deleteShop": {

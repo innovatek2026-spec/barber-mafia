@@ -646,3 +646,21 @@ body:has(.pk){background:#0d1119}
 .os-alert{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(255,197,143,.12);border:1px solid rgba(255,197,143,.35);color:#ffe3c7;font-size:14px}
 .os-alert .pk-btn{flex-shrink:0}
 .pk-banner.os-top{margin:4px 0 12px}
+/* /super: Barber Mafia | Beauty Mafia switch and Beauty Mafia's locales (read only), in Beauty's rose + gold. */
+.pk-product-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 0 0}
+.pk-product-tabs button{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 6px;min-height:48px;padding:8px 10px;border-radius:14px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.04);color:#fff;font-weight:800;font-size:14.5px;line-height:1.15;text-align:center}
+.pk-product-tabs button em{font-style:normal;font-weight:700;color:var(--soft)}
+.pk-product-tabs button.is-barber.active{background:var(--a);border-color:var(--a);color:var(--a-on)}
+.pk-product-tabs button.is-barber.active em{color:inherit;opacity:.8}
+.pk-product-tabs button.is-beauty.active{background:linear-gradient(135deg,#c2557a,#a87a24);border-color:#d4789a;color:#fff}
+.pk-product-tabs button.is-beauty.active em{color:#fff;opacity:.85}
+.pk-product-new{position:absolute;top:-8px;right:-4px;background:#e07aa0;color:#1a0f14;font-size:11px;font-weight:900;border-radius:999px;padding:2px 7px;box-shadow:0 0 0 2px #0b0f17}
+.pk-beauty .pk-chips button.active{background:#c2557a;border-color:#c2557a;color:#fff}
+.pk-beauty-row{border-left:3px solid #d4789a}
+.pk-beauty-row .pk-plan-pill.st-trial{background:#c2557a;color:#fff}
+.pk-beauty-tag{align-self:flex-start;font-size:10.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#f3b6cb;background:rgba(194,85,122,.18);border:1px solid rgba(212,120,154,.45);border-radius:999px;padding:1px 8px}
+.pk-beauty-photo{box-shadow:0 0 0 2px #d4789a}
+.pk-beauty-photo.is-initials{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#c2557a,#a87a24);color:#fff;font-weight:900;font-size:15px;font-family:Georgia,"Times New Roman",serif}
+.pk-beauty .pk-super-facts a,.pk-beauty-note .pk-link{color:#f0a3bf}
+.pk-beauty-note{margin-top:16px;display:flex;flex-direction:column;gap:8px;border-color:rgba(212,120,154,.45)}
+.pk-beauty .pk-super-stats strong{color:#ee8fb3}

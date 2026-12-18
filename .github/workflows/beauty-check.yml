@@ -1,0 +1,17 @@
+# Every 5 minutes: asks Barber Mafia to look for new Beauty Mafia locales, so the platform owner's phone rings
+# ("Nuevo local en Beauty Mafia: <nombre>", coin sound) even when nobody is using Barber Mafia. Vercel Hobby crons
+# run once a day only. The endpoint answers counts only and each local rings once, however often it is called.
+# GitHub runs schedules only from the default branch (main), and "best effort" (can be a few minutes late).
+name: beauty-check
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Production
+        run: curl -sS -m 40 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" https://barber-mafia.vercel.app/api/beauty/check || true

@@ -13,9 +13,11 @@ import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
 import { fitVars } from "@/lib/fit";
+import { MyServicesView, type CatalogService, type OwnService } from "./own-services";
 
 type Data = { today: string; shopName: string; shopSlug: string; look?: ShopLook; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[];
-  products?: Product[]; rewards?: string[]; stampsEvery?: number };
+  products?: Product[]; rewards?: string[]; stampsEvery?: number;
+  /** Servicios por barbero: his own services (approved / waiting), whether clients see them, and the shop's list. */ ownServices?: OwnService[]; usesOwnServices?: boolean; catalog?: CatalogService[] };
 
 /** Messages to the Android app around the portal (the frame's parent). Only app origins receive them. */
 const APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"];
@@ -93,7 +95,7 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-type Tab = "agenda" | "lista" | "ganancias" | "clientes" | "horario" | "perfil";
+type Tab = "agenda" | "lista" | "ganancias" | "clientes" | "servicios" | "horario" | "perfil";
 
 function Portal({ onLogout }: { onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -155,6 +157,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         <button type="button" className={tab === "lista" ? "active" : ""} onClick={() => setTab("lista")}>Lista{pending ? ` (${pending})` : ""}</button>
         <button type="button" className={tab === "ganancias" ? "active" : ""} onClick={() => setTab("ganancias")}>Ganancias</button>
         <button type="button" className={tab === "clientes" ? "active" : ""} onClick={() => setTab("clientes")}>Clientes</button>
+        <button type="button" className={tab === "servicios" ? "active" : ""} onClick={() => setTab("servicios")}>Servicios</button>
         <button type="button" className={tab === "horario" ? "active" : ""} onClick={() => setTab("horario")}>Horario</button>
         <button type="button" className={tab === "perfil" ? "active" : ""} onClick={() => setTab("perfil")}>Perfil</button>
       </nav>
@@ -185,6 +188,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
         </section>
       )}
       {tab === "perfil" && <Profile data={data} act={act} say={say} />}
+      {tab === "servicios" && <MyServicesView own={data.ownServices ?? []} catalog={data.catalog ?? []} usesOwn={Boolean(data.usesOwnServices)} post={post} refresh={refresh} say={say} readOnly={data.suspended} />}
       {opened && <BookingDetail booking={opened} onClose={() => setOpenId(null)} address={data.address} showBarber={false} rewards={data.rewards} onConfirm={confirmOne} onStatus={onStatus}
         onMove={data.suspended ? undefined : (b) => { setOpenId(null); setSheet({ kind: "move", bookingId: b.id }); }}
         onClient={(b) => { setOpenId(null); setSheet({ kind: "client", phone: b.phone, name: b.name }); }} />}

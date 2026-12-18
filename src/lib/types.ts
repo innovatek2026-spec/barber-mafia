@@ -16,7 +16,7 @@ export type Service = { id: number; name: string; description: string; price: nu
   /** Clip de referencia as stored: null = automatic (by name), "none" = use the photo, or a library clip id (src/lib/clips.ts). */ clip: string | null };
 export type Block = { id: number; barberId: number | null; startDate: string; endDate: string; startTime: string | null; endTime: string | null; reason: string };
 export type Booking = {
-  id: number; barberId: number; serviceId: number | null; barberName: string; serviceName: string; price: number; duration: number; date: string; time: string; endTime: string;
+  id: number; barberId: number; serviceId: number | null; /** The barber's own service used (v11), null = a shop service. */ barberServiceId?: number | null; barberName: string; serviceName: string; price: number; duration: number; date: string; time: string; endTime: string;
   name: string; phone: string; email: string; status: "confirmada" | "realizada" | "cancelada" | "pendiente_pago"; createdAt: string; code: string; waConfirmed?: boolean;
   /** The barber confirmed the booking (and the client got the confirmation by WhatsApp or the share sheet). */
   barberConfirmed?: boolean; confirmChannel?: string | null;
@@ -35,6 +35,7 @@ export type Booking = {
 };
 export type PublicBarber = Pick<Barber, "id" | "name" | "specialty" | "bio" | "photo"> & { workDays: boolean[] };
 export type PublicService = Pick<Service, "id" | "name" | "description" | "price" | "duration" | "photo" | "caption"> & {
-  /** The clip the booking page plays (already resolved: null = show the photo). */ clip: string | null };
+  /** The clip the booking page plays (already resolved: null = show the photo). */ clip: string | null;
+  /** Servicios por barbero: true = the barber's own approved service (bm_barber_services); baseId = the shop service it started from. */ own?: boolean; baseId?: number | null };
 export type PublicSettings = Pick<Settings, "slug" | "shopName" | "tagline" | "city" | "address" | "whatsapp" | "instagram" | "bookingDays"> & { deposit: { mode: DepositMode; value: number } | null; look: ShopLook };
 export type Product = { id: number; name: string; price: number; stock: number | null; active: boolean };

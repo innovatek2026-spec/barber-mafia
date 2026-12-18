@@ -60,7 +60,9 @@ export default async function ShopHome({ params }: Params) {
   if (!shop) notFound();
   if (isUnpublished(shop)) return <Unavailable name={shop.shopName} unpublished look={shopLook(shop)} />;
   if (isSuspended(shop)) return <Unavailable name={shop.shopName} look={shopLook(shop)} />;
-  const { settings, barbers, services } = await loadPublic(shop);
+  const { settings, barbers, services, barberServices } = await loadPublic(shop);
+  // Servicios por barbero: when some barber has his own prices, the list below is the shop's reference.
+  const pricesVary = Object.keys(barberServices).length > 0;
   const look = settings.look;
   const hours = await hoursLine(shop.id);
   const base = `/${shop.slug}`;
@@ -115,6 +117,7 @@ export default async function ShopHome({ params }: Params) {
       {services.length > 0 && (
         <section className="lp-section">
           <h2 className="mf-display lp-h2">SERVICIOS</h2>
+          {pricesVary && <p className="lp-note">El precio y la duración pueden variar según el barbero. Los ves al elegirlo en Reservar.</p>}
           <div className="mf-services">
             {services.map((s) => (
               <Link key={s.id} href={`${base}/reservar?servicio=${s.id}`} className="mf-service lp-service">

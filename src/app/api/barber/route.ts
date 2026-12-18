@@ -15,6 +15,7 @@ import { completeBooking, earningsData, listProducts, lostClients, markInvited, 
 import { expireHolds } from "@/lib/deposit";
 import { clientProfile, manualBooking, markReminded, moveBooking, saveClientNote, staffSlots } from "@/lib/staff";
 import { addDays, todayInChile } from "@/lib/time";
+import { bookableFor, deleteOwn, listOwn, saveOwn, withdrawOwn } from "@/lib/barber-services";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export async function GET() {
   const { shop, barber } = ctx;
   const today = todayInChile();
   await expireHolds(null, shop.id).catch(() => 0);
-  const [blocks, bookings, [latest], services, products, rewards] = await Promise.all([
+  const [blocks, bookings, [latest], services, products, rewards, offer, ownServices] = await Promise.all([
     getBlocks(shop.id, today, addDays(today, 400), barber.id),
     // From two weeks back: the agenda shows the past days of the week too.
     getBookings(shop.id, addDays(today, -14), addDays(today, 120), barber.id),
@@ -32,9 +33,13 @@ export async function GET() {
     getServices(shop.id, true),
     listProducts(shop.id, true),
     rewardPhones(shop.id, shop.stampsEvery),
+    // Servicios por barbero: what he offers now (his approved own services, or the shop's) and his requests.
+    bookableFor(shop.id, barber.id),
+    listOwn(shop.id, barber.id),
   ]);
   return ok({ today, shopName: shop.shopName, shopSlug: shop.slug, look: shopLook(shop), suspended: isSuspended(shop), address: [shop.address, shop.city].filter(Boolean).join(", "), barber, blocks, bookings, latestId: Number(latest?.id) || 0, push: fcmReady(),
-    slotStep: shop.slotStep, services: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })), products, rewards, stampsEvery: shop.stampsEvery });
+    slotStep: shop.slotStep, services: offer.services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration })), products, rewards, stampsEvery: shop.stampsEvery,
+    ownServices, usesOwnServices: offer.own, catalog: services.map((s) => ({ id: s.id, name: s.name, price: s.price, duration: s.duration, description: s.description })) });
 }
 
 export async function POST(request: Request) {
@@ -141,6 +146,18 @@ export async function POST(request: Request) {
       return ok(await lostClients(shop.id, body.days, barber.id));
     case "markInvited":
       error = await markInvited(shop.id, body.phone, barber.id);
+      break;
+    // ——— Mis servicios: every new service or change waits for the owner's approval ———
+    case "saveOwnService": {
+      const result = await saveOwn(shop.id, barber.id, body);
+      return typeof result === "string" ? fail(result) : ok({ ok: true, ...result });
+    }
+    case "deleteOwnService": {
+      const result = await deleteOwn(shop.id, barber.id, idOf(body.id));
+      return typeof result === "string" ? fail(result) : ok({ ok: true, ...result });
+    }
+    case "withdrawOwnService":
+      error = await withdrawOwn(shop.id, barber.id, idOf(body.id));
       break;
     case "setPassword": {
       const password = text(body.password, 200);

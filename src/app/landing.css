@@ -17,6 +17,7 @@
 .mf .lp-big{min-height:66px;font-size:26px;text-decoration:none}
 .lp-section{position:relative;z-index:2;padding:34px 20px 6px}
 .lp-h2{font-size:clamp(28px,8.7vw,36px);margin-bottom:16px}
+.lp-note{margin:-6px 0 14px;font-size:14px;line-height:1.4;color:rgba(255,255,255,.78)}
 .lp-team{display:flex;gap:12px;overflow-x:auto;margin:0 -20px;padding:0 20px 8px;scroll-snap-type:x mandatory;scroll-padding:0 20px;scrollbar-width:none}
 .lp-team::-webkit-scrollbar{display:none}
 .lp-barber{flex:0 0 46%;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px;text-decoration:none}

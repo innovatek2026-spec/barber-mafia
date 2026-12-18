@@ -8,7 +8,7 @@ export const SCHEMA = "bm_saas";
 export const DEMO_SHOP_ID = 1;
 export const DEMO_SLUG = "barber-mafia";
 /** Bump when TABLES changes: instances skip the whole migration while the database already has this version. */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 /** New rows start above this id, so ids copied from the old app never collide with platform rows. */
 const ID_FLOOR = 100000;
 
@@ -392,10 +392,43 @@ create table if not exists bm_admin_log (
   shop_name text not null default '',
   detail jsonb not null default '{}'::jsonb
 );
-create index if not exists bm_admin_log_at on bm_admin_log (at desc)
+create index if not exists bm_admin_log_at on bm_admin_log (at desc);
+-- v11: servicios por barbero. Each barber's own services (name, price, duration; optionally started from a shop
+-- service, base_service_id, whose photo/clip/description are reused). Changes wait for the owner: approved = an
+-- approved version exists (name/price/duration); pending = 'create' | 'update' | 'delete' with the proposal in
+-- pending_*; rejected_at/review_note = the owner's last "no". A barber with approved own services offers only
+-- those; without any, the shop's services (bm_services) as before. Ids start at 5,000,000 so they never look
+-- like a shop service id. Additive only: the production code of v10 ignores this table and the new column.
+create table if not exists bm_barber_services (
+  id serial primary key,
+  shop_id int not null references bm_shops(id) on delete cascade,
+  barber_id int not null references bm_barbers(id) on delete cascade,
+  base_service_id int references bm_services(id) on delete set null,
+  name text not null default '',
+  price int not null default 0,
+  duration int not null default 30,
+  approved boolean not null default false,
+  pending text check (pending in ('create', 'update', 'delete')),
+  pending_name text,
+  pending_price int,
+  pending_duration int,
+  pending_at timestamptz,
+  rejected_at timestamptz,
+  review_note text not null default '',
+  reviewed_at timestamptz,
+  sort int not null default 0,
+  deleted boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists bm_barber_services_barber on bm_barber_services (shop_id, barber_id);
+create index if not exists bm_barber_services_pending on bm_barber_services (shop_id) where pending is not null and not deleted;
+select setval(pg_get_serial_sequence('bm_barber_services', 'id'), greatest(coalesce((select max(id) from bm_barber_services), 1), 5000000));
+-- v11: which barber service a booking used (null = a shop service, service_id). Price/duration are copied into the booking as before.
+alter table bm_bookings add column if not exists barber_service_id int
 `;
 
-const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes", "bm_super_devices", "bm_admin_log"];
+const RLS = ["bm_shops", "bm_images", "bm_barbers", "bm_services", "bm_blocks", "bm_bookings", "bm_codes", "bm_wa_chats", "bm_wa_events", "bm_subscriptions", "bm_payments", "bm_barber_devices", "bm_client_notes", "bm_auth_failures", "bm_products", "bm_sales", "bm_wallet_passes", "bm_wallet_notices", "bm_stamp_codes", "bm_super_devices", "bm_admin_log", "bm_barber_services"];
 
 async function legacyExists(client: PoolClient) {
   const { rows } = await client.query("select to_regclass('public.bm_settings') is not null as ok");

@@ -60,6 +60,8 @@ BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" node scripts/test/
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" WALLET_MOCK="http://127.0.0.1:${WALLETPORT}" node scripts/test/tema-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # Super-admin: "Nueva barbería 💈" push (fake FCM), "Eliminar barbería", owner card "Solicita la app para tus barberos".
 BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" FCM_LOG="$FCM_LOG" SUPER_EMAIL=cristian.chavarria26@gmail.com SUPER_PASSWORD="$SUPER_PASSWORD" node scripts/test/super-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
+# Servicios por barbero: pending/approve flow, per-barber prices and durations in booking, caja, abono; isolation; compat.
+BASE="http://127.0.0.1:${APPPORT}" MAIL_OUTBOX="$MAIL_OUTBOX" node scripts/test/servicios-test.mjs || { echo "--- app log"; tail -60 "$TMP/app.log"; exit 1; }
 # 2. The legacy central bot code, still kept behind WA_BOT_ENABLED=1 (default off).
 echo "— legacy WhatsApp bot behind WA_BOT_ENABLED=1 (simulated webhooks)"
 start_app 1

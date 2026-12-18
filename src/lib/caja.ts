@@ -345,7 +345,7 @@ export async function lostClients(shopId: number, daysInput: unknown, barberId?:
   const rows = await q<Record<string, unknown>>(
     `select g.*, n.invited_at from (
        select client_phone as phone, (array_agg(client_name order by day desc, start_min desc))[1] as name, to_char(max(day),'YYYY-MM-DD') as last_visit, count(*)::int as visits,
-              (array_agg(service_name order by day desc, start_min desc))[1] as service, (array_agg(service_id order by day desc, start_min desc))[1] as service_id,
+              (array_agg(service_name order by day desc, start_min desc))[1] as service, (array_agg(coalesce(service_id, barber_service_id) order by day desc, start_min desc))[1] as service_id,
               (array_agg(barber_name order by day desc, start_min desc))[1] as barber, (array_agg(barber_id order by day desc, start_min desc))[1] as barber_id
          from bm_bookings where shop_id = $1 and status = 'realizada' and client_phone <> ''
         group by client_phone having max(day) <= $2::date

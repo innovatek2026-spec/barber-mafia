@@ -17,7 +17,8 @@ import { fitVars } from "@/lib/fit";
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
 type Confirmation = { id: number; code: string; rsvpToken?: string; barber: string; service: string; price: number; duration: number; date: string; time: string; payUrl?: string; deposit?: number; stamps?: StampInfo; wallet?: boolean };
-type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[]; preset: { barberId: number; serviceId: number; phone?: string; name?: string } };
+type Props = { settings: PublicSettings; services: PublicService[]; barbers: PublicBarber[]; today: string; closedDays: string[];
+  /** Servicios por barbero: barbers with their own approved services (only those are offered with them). */ barberServices?: Record<number, PublicService[]>; preset: { barberId: number; serviceId: number; phone?: string; name?: string } };
 
 const STEP_NUMBER: Record<Step, number> = { barber: 1, service: 2, date: 3, review: 4, done: 4 };
 const WEEKDAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
@@ -116,14 +117,26 @@ function CtaButton({ children, disabled, onClick, busy, done }: { children: Reac
   );
 }
 
-export default function Booking({ settings, services, barbers, today, closedDays, preset }: Props) {
+/** The services one barber offers: his own approved ones, or the shop's when he has none. */
+const offerOf = (barberServices: Props["barberServices"], services: PublicService[], barberId: number | undefined) => (barberId !== undefined && barberServices?.[barberId]?.length ? barberServices[barberId] : services);
+/** Keeps the chosen service when the barber changes: same id, else his version of the same shop service or name. */
+function carryService(list: PublicService[], from: PublicService | null | undefined, id: number | null) {
+  if (id == null) return null;
+  if (list.some((s) => s.id === id)) return id;
+  if (!from) return list.find((s) => s.baseId === id)?.id ?? null;
+  const base = from.own ? from.baseId : from.id;
+  const match = list.find((s) => (base != null && (s.own ? s.baseId === base : s.id === base))) ?? list.find((s) => s.name.trim().toLowerCase() === from.name.trim().toLowerCase());
+  return match?.id ?? null;
+}
+
+export default function Booking({ settings, services: shopServices, barbers, today, closedDays, barberServices, preset }: Props) {
   const shopName = settings.shopName;
   const reducedMotion = useReducedMotion();
   const presetIndex = Math.max(0, barbers.findIndex((b) => b.id === preset.barberId));
   const [step, setStep] = useState<Step>("barber");
   const [index, setIndex] = useState(presetIndex);
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [serviceId, setServiceId] = useState<number | null>(services.some((s) => s.id === preset.serviceId) ? preset.serviceId : null);
+  const [serviceId, setServiceId] = useState<number | null>(() => carryService(offerOf(barberServices, shopServices, barbers[presetIndex]?.id), shopServices.find((s) => s.id === preset.serviceId), preset.serviceId || null));
   const [shareNote, setShareNote] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -142,6 +155,8 @@ export default function Booking({ settings, services, barbers, today, closedDays
   const daysRef = useRef<HTMLDivElement>(null);
 
   const barber = barbers[index] ?? barbers[0];
+  // Servicios por barbero: the list, prices and durations follow the chosen barber.
+  const services = offerOf(barberServices, shopServices, barber?.id);
   const service = services.find((s) => s.id === serviceId) ?? null;
   const brandWords = shopName.trim().split(/\s+/);
   const ghostWord = upper(brandWords[brandWords.length - 1] ?? "");
@@ -217,6 +232,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
     if (next === index || next < 0 || next >= barbers.length) return;
     setDirection(next > index ? 1 : -1);
     setIndex(next);
+    setServiceId((current) => carryService(offerOf(barberServices, shopServices, barbers[next]?.id), services.find((s) => s.id === current), current));
     setTime("");
     setSlots(null);
   }
@@ -286,7 +302,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
     }
   }
 
-  if (!barber || services.length === 0) {
+  if (!barber || (shopServices.length === 0 && !Object.keys(barberServices ?? {}).length)) {
     return (
       <main className="mf" style={settings.look.vars as CSSProperties}>
         <Header shopName={shopName} look={settings.look} home={`/${settings.slug}`} step="barber" onHome={() => undefined} onBookings={() => undefined} />
@@ -368,6 +384,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           <Progress step={step} />
           <Chip barber={barber} label="Tu barbero" onChange={() => go("barber")} />
           <Display as="h1">ELIGE TU SERVICIO</Display>
+          {services.length === 0 && <p className="mf-msg">Este barbero aún no tiene servicios para reservar en línea. Elige otro barbero.</p>}
           <div className="mf-services" role="radiogroup" aria-label="Servicios">
             {services.map((item, i) => {
               const selected = item.id === serviceId;

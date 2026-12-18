@@ -2,6 +2,7 @@
 // slots for the picker, the day-before reminders, client cards (history + private notes) and earnings.
 // Every function is scoped to one shop; barberId (when given) limits it to that barber's own bookings.
 import { availability } from "./availability";
+import { resolveService } from "./barber-services";
 import { stampState } from "./caja";
 import { BOOKING_COLS, bookingFrom, getBarber } from "./data";
 import { q, tx } from "./db";
@@ -43,7 +44,8 @@ export async function manualBooking(shop: Settings, barberId: number, body: Reco
   const start = toMin(time);
   try {
     return await tx(async (client) => {
-      const [service] = (await client.query("select id, name, price, duration from bm_services where id = $1 and shop_id = $2 and not deleted", [Number(body.serviceId) || 0, shop.id])).rows;
+      // The barber's own approved service or, when he has none, the shop's (inactive ones allowed for staff).
+      const service = await resolveService(shop.id, barber.id, Number(body.serviceId) || 0, { client, activeOnly: false });
       if (!service) throw new Refused("Elige un servicio.");
       const duration = Math.round(Number(body.duration) || Number(service.duration));
       if (!(duration >= 5 && duration <= 600)) throw new Refused("La duración debe estar entre 5 y 600 minutos.");
@@ -53,9 +55,9 @@ export async function manualBooking(shop: Settings, barberId: number, body: Reco
       const block = await blockedBy(client, shop.id, barber.id, date, start, end);
       if (block) throw new Refused(`Ese horario está bloqueado${block.reason ? ` (${block.reason})` : ""}.`);
       const [row] = (await client.query(
-        `insert into bm_bookings (shop_id, barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email, source, barber_confirmed_at, confirm_channel)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'','manual',now(),'app') returning id, code`,
-        [shop.id, barber.id, service.id, barber.name, service.name, service.price, duration, date, start, end, name, phone],
+        `insert into bm_bookings (shop_id, barber_id, service_id, barber_name, service_name, price, duration, day, start_min, end_min, client_name, client_phone, client_email, source, barber_confirmed_at, confirm_channel, barber_service_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'','manual',now(),'app',$13) returning id, code`,
+        [shop.id, barber.id, service.own ? null : service.id, barber.name, service.name, service.price, duration, date, start, end, name, phone, service.own ? service.id : null],
       )).rows;
       return { id: Number(row.id), code: String(row.code) };
     });
@@ -158,7 +160,7 @@ export async function clientProfile(shopId: number, phone: unknown, name: unknow
       cancelled: visits.filter((v) => v.status === "cancelada").length,
       lastVisit: done[0]?.date ?? visits.find((v) => v.date <= today && v.status !== "cancelada")?.date ?? null,
       next: [...visits].reverse().find((v) => v.date >= today && v.status === "confirmada") ?? null,
-      lastServiceId: visits.find((v) => v.status !== "cancelada")?.serviceId ?? null,
+      lastServiceId: (() => { const v = visits.find((x) => x.status !== "cancelada"); return v ? v.serviceId ?? v.barberServiceId ?? null : null; })(),
     },
   };
 }

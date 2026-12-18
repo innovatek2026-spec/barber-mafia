@@ -20,10 +20,12 @@ import { ShopBadge } from "./shop-badge";
 import type { CSSProperties } from "react";
 import { barberAppRequestLink } from "@/lib/platform";
 import { fitVars } from "@/lib/fit";
+import { ServiceRequests, type OwnService } from "./own-services";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; look?: ShopLook; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
-  products: Product[]; rewards: string[]; deposit: DepositInfo };
+  products: Product[]; rewards: string[]; deposit: DepositInfo;
+  /** Servicios por barbero: every barber's own services (approved and waiting for approval). Older servers: undefined. */ barberServices?: OwnService[] };
 type Auth = { loggedIn: boolean; shop: { name: string; slug: string } | null; superAdmin: boolean; mailReady: boolean };
 type Tab = "agenda" | "reservas" | "caja" | "ganancias" | "clientes" | "barberos" | "servicios" | "barberia" | "plan";
 const TAB_LABEL: Record<Tab, string> = { agenda: "Agenda", reservas: "Reservas", caja: "Caja", ganancias: "Ganancias", clientes: "Clientes", barberos: "Barberos", servicios: "Servicios", barberia: "Barbería", plan: "Plan y pago" };
@@ -191,6 +193,10 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
   const link = typeof window !== "undefined" ? `${window.location.origin}/${data.settings.slug}` : `/${data.settings.slug}`;
   const b = data.billing;
   const suspended = !b.exempt && b.status === "suspended";
+  // Servicios por barbero: requests waiting for the owner (badge + notice; there is no owner push).
+  const waitingServices = (data.barberServices ?? []).filter((s) => s.pending).length;
+  const servicesByBarber: Record<number, { id: number; name: string; price: number; duration: number }[]> = {};
+  for (const s of data.barberServices ?? []) if (s.approved) (servicesByBarber[s.barberId] ??= []).push({ id: s.id, name: s.name, price: s.price, duration: s.duration });
   return (
     <main className="pk" style={data.look?.panelVars as CSSProperties | undefined}>
       <header className="pk-header">
@@ -208,9 +214,12 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       ) : null}
       {!data.settings.emailVerified && <VerifyEmail data={data} post={post} onDone={() => { say("Correo verificado · tu página ya está publicada"); void refresh(); }} />}
       {(welcome || data.barbers.length === 0) && <Onboarding data={data} link={link} go={setTab} />}
+      {waitingServices > 0 && tab !== "servicios" && (
+        <div className="os-alert" role="status"><span>{waitingServices === 1 ? "1 servicio de tus barberos espera tu aprobación." : `${waitingServices} servicios de tus barberos esperan tu aprobación.`}</span><button type="button" className="pk-btn small" onClick={() => { setTab("servicios"); window.scrollTo({ top: 0 }); }}>Revisar</button></div>
+      )}
       <nav className="pk-tabs">
         {(["agenda", "reservas", "caja", "ganancias", "clientes", "barberos", "servicios", "barberia", "plan"] as Tab[]).map((t) => (
-          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => { if (t === "agenda") setPast(false); setTab(t); }}>{TAB_LABEL[t]}</button>
+          <button key={t} type="button" className={tab === t ? "active" : ""} onClick={() => { if (t === "agenda") setPast(false); setTab(t); }}>{TAB_LABEL[t]}{t === "servicios" && waitingServices > 0 && <span className="os-badge" aria-label={`${waitingServices} por aprobar`}>{waitingServices}</span>}</button>
         ))}
       </nav>
       {tab === "agenda" && <AgendaTab data={data} past={past} act={(body, done) => (body.action === "setBookingStatus" && body.status === "realizada" ? setSheet({ kind: "complete", bookingId: Number(body.id) }) : safe(body, done))} onConfirm={confirmOne} setSheet={setSheet} sheet={sheet} refresh={refresh} />}
@@ -219,10 +228,10 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
       {tab === "ganancias" && <EarningsView post={post} owner stamp={data.bookings.filter((b) => b.status === "realizada").length} />}
       {tab === "clientes" && <ClientsView post={post} owner shopName={data.settings.shopName} slug={data.settings.slug} say={say} onOpen={(c) => setSheet({ kind: "client", phone: c.phone, name: c.name })} />}
       {tab === "barberos" && <BarbersTab data={data} act={act} safe={safe} />}
-      {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} />}
+      {tab === "servicios" && <ServicesTab data={data} act={act} safe={safe} say={say} />}
       {tab === "barberia" && <ShopTab data={data} act={act} safe={safe} link={link} onDeleted={onLogout} refresh={refresh} say={say} />}
       {tab === "plan" && <PlanTab data={data} act={act} say={say} />}
-      <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services.filter((s) => s.active)} barbers={data.barbers.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
+      <StaffSheets sheet={sheet} setSheet={setSheet} post={post} services={data.services.filter((s) => s.active)} servicesByBarber={servicesByBarber} barbers={data.barbers.filter((b) => b.active).map((b) => ({ id: b.id, name: b.name }))}
         bookings={data.bookings} today={data.today} address={[data.settings.address, data.settings.city].filter(Boolean).join(", ")} after={(msg) => { say(msg); void refresh(); }} say={say}
         products={data.products} rewards={data.rewards} stampsOn={data.settings.stampsEvery > 0} />
       {toast && <div className="pk-toast" role="status">{toast}</div>}
@@ -498,7 +507,7 @@ function ClipPicker({ value, name, photo, onChange }: { value: string; name: str
     </div>
   );
 }
-function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void }) {
+function ServicesTab({ data, act, safe, say }: { data: Data; act: (b: Record<string, unknown>, done?: string) => Promise<unknown>; safe: (b: Record<string, unknown>, done?: string) => void; say: (t: string) => void }) {
   const [edit, setEdit] = useState<ServiceForm | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -539,6 +548,7 @@ function ServicesTab({ data, act, safe }: { data: Data; act: (b: Record<string, 
   }
   return (
     <section className="pk-section">
+      {data.barberServices && data.barbers.length > 0 && <ServiceRequests items={data.barberServices} barbers={data.barbers.map((x) => ({ id: x.id, name: x.name, active: x.active }))} act={act} say={say} />}
       <div className="pk-list">
         {data.services.map((s, i) => (
           <article key={s.id} className={`pk-row ${s.active ? "" : "inactive"}`}>

@@ -628,3 +628,21 @@ body:has(.pk){background:#0d1119}
 .pk-row{flex-wrap:wrap}
 .pk-row-main{flex:1 1 140px;overflow-wrap:anywhere}
 .pk-row-actions{margin-left:auto}
+/* Servicios por barbero (own-services.tsx) */
+.os-tag{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:11.5px;font-weight:800;font-style:normal;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.os-tag.ok{background:rgba(37,211,102,.14);color:#7ee2a5}
+.os-tag.wait{background:rgba(255,197,143,.14);color:#ffc58f}
+.os-tag.no{background:rgba(255,120,100,.14);color:#ff9b8a}
+.os-diff{color:#ffc58f!important}
+.os-no{color:#ff9b8a!important}
+.os-who{text-transform:none;font-weight:700;color:var(--soft)}
+.os-empty{margin:0 0 12px}
+.os-line{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.os-line .pk-link{font-size:12.5px;flex-shrink:0}
+.os-barber .pk-row-main{gap:4px}
+.pk-btn.os-approve{background:#1f9d55;color:#fff}
+.pk-banner.os-info{background:rgba(255,255,255,.05)}
+.pk-tabs .os-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-left:5px;padding:0 5px;border-radius:999px;background:#ffc58f;color:#1a1206;font-size:11px;font-style:normal;font-weight:900}
+.os-alert{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:rgba(255,197,143,.12);border:1px solid rgba(255,197,143,.35);color:#ffe3c7;font-size:14px}
+.os-alert .pk-btn{flex-shrink:0}
+.pk-banner.os-top{margin:4px 0 12px}

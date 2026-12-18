@@ -220,8 +220,8 @@ export function Agenda({ bookings, blocks = [], today, columns, onOpen, allowWee
                       style={{ top: px(s) + 1, height: tall - 2, left: `calc(${(l.lane / l.of) * 100}% + 2px)`, width: `calc(${100 / l.of}% - 4px)`, ["--c" as string]: clientColor(b) }}
                       onClick={() => onOpen(b)} aria-label={`${b.name}, ${b.serviceName}, ${b.time} a ${b.endTime}, ${STATUS_TEXT[st]}`}>
                       <span className="ag-ev-name">{b.rsvp === "voy" && <b className="ag-voy" title="El cliente confirmó que va">👍</b>}{b.status === "pendiente_pago" && <b className="ag-voy" title="Esperando abono">💳</b>}{st === "confirmada" && b.rsvp !== "voy" && <b className="ag-ok">✓</b>}{st === "pendiente" && <b className="ag-pend" title="Pendiente" />}{week7 ? firstName(b.name) : multi ? shortName(b.name) : b.name}</span>
-                      {!week7 && <span className="ag-ev-svc">{b.serviceName}</span>}
                       <span className="ag-ev-time">{week7 ? `${st === "confirmada" ? "✓ " : ""}${b.time}` : `${b.time}–${b.endTime}`}{!week7 && !multi && tall >= 44 && st !== "confirmada" ? ` · ${STATUS_TEXT[st]}` : ""}</span>
+                      {!week7 && <span className="ag-ev-svc">{b.serviceName}</span>}
                     </button>
                   );
                 })}

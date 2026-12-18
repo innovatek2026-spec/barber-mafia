@@ -12,6 +12,7 @@ import { StampCard, WalletBadge, type StampInfo } from "./stamps";
 import { depositFor, HOLD_MINUTES } from "@/lib/deposit-rules";
 import { clipById, clipSrc } from "@/lib/clips";
 import { ShopBadge } from "./shop-badge";
+import { fitVars } from "@/lib/fit";
 
 type Step = "barber" | "service" | "date" | "review" | "done";
 type Slot = { time: string; available: boolean };
@@ -60,7 +61,7 @@ function Chip({ barber, label, onChange }: { barber: PublicBarber; label: string
   return (
     <div className="mf-chip">
       <div className="mf-chip-photo"><BarberPhoto barber={barber} /></div>
-      <div className="mf-chip-text"><small>{label}</small><strong>{upper(firstName(barber.name))}</strong></div>
+      <div className="mf-chip-text"><small>{label}</small><strong style={fitVars(firstName(barber.name))}>{upper(firstName(barber.name))}</strong></div>
       <button type="button" onClick={onChange}>Cambiar</button>
     </div>
   );
@@ -289,7 +290,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
     return (
       <main className="mf" style={settings.look.vars as CSSProperties}>
         <Header shopName={shopName} look={settings.look} home={`/${settings.slug}`} step="barber" onHome={() => undefined} onBookings={() => undefined} />
-        <section className="mf-empty"><Display>{shopName}</Display><p>Aún no hay horas disponibles para reservar en línea.</p>{helpLink && <a className="mf-help" href={helpLink} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /> <i /> Escríbenos por WhatsApp</a>}</section>
+        <section className="mf-empty"><h1 className="mf-display mf-empty-title" style={fitVars(shopName)}>{shopName}</h1><p>Aún no hay horas disponibles para reservar en línea.</p>{helpLink && <a className="mf-help" href={helpLink} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /> <i /> Escríbenos por WhatsApp</a>}</section>
       </main>
     );
   }
@@ -324,7 +325,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
     <main className={`mf step-${step}`} style={settings.look.vars as CSSProperties}>
       {splash && (
         <div className="mf-splash" aria-hidden="true">
-          <div>
+          <div style={fitVars(shopName)}>
             <strong>{upper(brandWords.slice(0, -1).join(" ") || shopName)}</strong>
             {brandWords.length > 1 && <em>{ghostWord}</em>}
             <i />
@@ -340,7 +341,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
             <div className="mf-glow" aria-hidden="true" />
             <div className="mf-ghost" aria-hidden="true">{ghostWord}</div>
             <div className="mf-name" key={`n-${barber.id}`} style={{ "--dir": direction } as CSSProperties}>
-              <span className="mf-name-big" aria-hidden="true">{upper(firstName(barber.name))}</span>
+              <span className="mf-name-big" aria-hidden="true" style={fitVars(firstName(barber.name))}>{upper(firstName(barber.name))}</span>
               <span className="mf-role">{barber.specialty || "Barbero profesional"}</span>
               <i aria-hidden="true" />
             </div>
@@ -451,7 +452,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
           <Display as="h1">REVISA TU CITA</Display>
           <div className="mf-ticket">
             <div className="mf-ticket-top">
-              <div className="mf-ticket-who"><small>Tu barbero</small><strong>{upper(firstName(barber.name))}</strong></div>
+              <div className="mf-ticket-who"><small>Tu barbero</small><strong style={fitVars(firstName(barber.name))}>{upper(firstName(barber.name))}</strong></div>
               <div className="mf-ticket-photo"><BarberPhoto barber={barber} /></div>
               <p className="mf-ticket-time"><span>{chosen.clock}</span><em>{chosen.half}</em></p>
             </div>
@@ -482,7 +483,7 @@ export default function Booking({ settings, services, barbers, today, closedDays
       {step === "done" && confirmation && (
         <section className="mf-step mf-done" aria-label="Cita agendada">
           <div className="mf-check-circle" aria-hidden="true"><Check size={40} strokeWidth={3.2} /></div>
-          <Display as="h1">¡LISTO,<br />{upper(firstName(name))}!</Display>
+          <h1 className="mf-display mf-done-title" style={fitVars(`${firstName(name)}!`)}>¡LISTO,<br />{upper(firstName(name))}!</h1>
           <p className="mf-done-sub">Tu cita quedó agendada. Guarda la imagen o envíanosla por WhatsApp.</p>
           {confirmation.code ? (
             <div className="mf-card-img">
@@ -531,7 +532,7 @@ function Header({ shopName, look, home: homeHref, step, onHome, onBookings }: { 
   const home = step === "barber";
   return (
     <header className="mf-header">
-      <Link href={homeHref} className="mf-brand" aria-label={`${shopName}, ir al inicio`}><ShopBadge logo={look.logo} initials={look.initials} name={shopName} /><span>{shopName}</span></Link>
+      <Link href={homeHref} className="mf-brand" aria-label={`${shopName}, ir al inicio`}><ShopBadge logo={look.logo} initials={look.initials} name={shopName} /><span className="mf-brand-name" style={fitVars(shopName)}>{shopName}</span></Link>
       <nav aria-label="Reserva">
         <button type="button" className={home ? "active" : ""} aria-current={home ? "page" : undefined} onClick={onHome}>Inicio</button>
         <button type="button" className={!home ? "active" : ""} aria-current={!home ? "page" : undefined} onClick={onBookings} disabled={step === "done"}>Reservas</button>

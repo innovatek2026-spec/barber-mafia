@@ -19,6 +19,7 @@ import { LogoSettings, ThemeSettings } from "./brand-settings";
 import { ShopBadge } from "./shop-badge";
 import type { CSSProperties } from "react";
 import { barberAppRequestLink } from "@/lib/platform";
+import { fitVars } from "@/lib/fit";
 
 type WaStatus = { configured: boolean; config: { token: boolean; phoneNumberId: boolean; appSecret: boolean; verifyToken: boolean }; webhookUrl: string; verifyToken: string; verifyHint: string; enabled: boolean; greeting: string; defaultGreeting: string; chats: number; openChats: number; lastInbound: string | null };
 type Data = { today: string; settings: Settings & { hasPassword: boolean }; superAdmin: boolean; look?: ShopLook; mailReady: boolean; walletReady?: boolean; whatsapp: WaStatus | null; barbers: Barber[]; services: Service[]; blocks: Block[]; bookings: Booking[]; billing: BillingInfo;
@@ -193,7 +194,7 @@ function Panel({ onLogout, welcome }: { onLogout: () => void; welcome: boolean }
   return (
     <main className="pk" style={data.look?.panelVars as CSSProperties | undefined}>
       <header className="pk-header">
-        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.settings.shopName} size={36} />}<div><small>Panel</small><strong>{data.settings.shopName}</strong></div></div>
+        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.settings.shopName} size={36} />}<div><small>Panel</small><strong style={fitVars(data.settings.shopName)}>{data.settings.shopName}</strong></div></div>
         <div className="pk-header-actions">
           {data.superAdmin && <Link href="/super" className="pk-link">Super</Link>}
           <Link href={`/${data.settings.slug}`} target="_blank" className="pk-link">Ver página</Link>

@@ -15,6 +15,7 @@ import { LegalLinks } from "@/components/legal";
 import { PLATFORM } from "@/lib/platform";
 import { ShopBadge } from "@/components/shop-badge";
 import { shopLook } from "@/lib/shop";
+import { fitVars } from "@/lib/fit";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +70,7 @@ export default async function ShopHome({ params }: Params) {
   return (
     <main className="mf lp" style={look.vars as CSSProperties}>
       <header className="mf-header">
-        <Link href={base} className="mf-brand"><ShopBadge logo={look.logo} initials={look.initials} name={settings.shopName} /><span>{settings.shopName}</span></Link>
+        <Link href={base} className="mf-brand"><ShopBadge logo={look.logo} initials={look.initials} name={settings.shopName} /><span className="mf-brand-name" style={fitVars(settings.shopName)}>{settings.shopName}</span></Link>
         <nav><Link href={`${base}/reservar`} className="lp-top-cta">Reservar</Link></nav>
       </header>
 
@@ -83,7 +84,7 @@ export default async function ShopHome({ params }: Params) {
         </div>
         <div className="lp-hero-text">
           <p className="lp-kicker">BARBERÍA · {upper(settings.city)}</p>
-          <h1 className="lp-title"><span>{upper(words.join(" "))}</span>{last && <em>{upper(last)}</em>}</h1>
+          <h1 className="lp-title" style={fitVars(settings.shopName)}><span>{upper(words.join(" "))}</span>{last && <em>{upper(last)}</em>}</h1>
           {settings.tagline && <p className="lp-tagline">{settings.tagline}</p>}
         </div>
         <div className="lp-hero-actions">
@@ -102,7 +103,7 @@ export default async function ShopHome({ params }: Params) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {b.photo ? <img src={b.photo} alt={`Barbero ${b.name}`} /> : <span>{upper(b.name).slice(0, 1)}</span>}
                 </div>
-                <strong>{upper(b.name.split(" ")[0])}</strong>
+                <strong style={fitVars(b.name.split(" ")[0])}>{upper(b.name.split(" ")[0])}</strong>
                 <small>{b.specialty || "Barbero"}</small>
                 {b.bio && <em className="lp-barber-bio">{b.bio}</em>}
               </Link>

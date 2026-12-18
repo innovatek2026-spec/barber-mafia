@@ -62,6 +62,8 @@ export async function renderCard(d: CardData, init?: ResponseInit) {
   const vertical = 620; // room for the vertical name, from y=200 down to y=822
   const nameSize = Math.min(150, Math.floor(vertical / (Math.max(name.length, 3) * 0.8)));
   const ghostSize = 300;
+  // Shop name on one line when it fits (55 px), shrinking to 38 px for long names; past that it wraps (940 px box).
+  const shopSize = Math.max(38, Math.min(55, Math.floor(940 / (Math.max([...d.shopName].length, 1) * 0.47))));
   const { clock, half } = clock12(d.time);
   const day = upper(longDate(d.date));
 
@@ -97,7 +99,7 @@ export async function renderCard(d: CardData, init?: ResponseInit) {
         </div>
 
         {/* shop name */}
-        <div style={{ position: "absolute", left: 70, top: 70, display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 55, lineHeight: 1, letterSpacing: -0.5, color: "#ffffff" }}>{d.shopName}</div>
+        <div style={{ position: "absolute", left: 70, top: 70, width: 940, display: "flex", flexWrap: "wrap", fontFamily: "Barlow", fontWeight: 700, fontSize: shopSize, lineHeight: 1.04, letterSpacing: -0.5, color: "#ffffff" }}>{d.shopName}</div>
 
         {/* navy panel */}
         <div style={{ position: "absolute", left: 0, top: TOP_H, width: CARD_W, height: CARD_H - TOP_H, display: "flex", flexDirection: "column", backgroundImage: "linear-gradient(180deg, #171e31 0%, #121829 100%)", borderTop: `7px solid ${ORANGE}`, padding: "48px 70px 0 70px" }}>
@@ -112,9 +114,10 @@ export async function renderCard(d: CardData, init?: ResponseInit) {
             <div style={{ display: "flex", marginLeft: 26, marginBottom: 14, fontFamily: "ArchivoX", fontStyle: "italic", fontWeight: 900, fontSize: 44, color: "#f57b2e" }}>{half}</div>
           </div>
           <div style={{ display: "flex", marginTop: 16, fontFamily: "ArchivoX", fontWeight: 900, fontSize: 44, lineHeight: 1.1, letterSpacing: 0.5, color: "#f4f1ec", whiteSpace: "nowrap" }}>{day}</div>
-          <div style={{ display: "flex", marginTop: 28, fontSize: 28, lineHeight: 1.2, color: "rgba(244,241,236,0.62)", whiteSpace: "nowrap", overflow: "hidden" }}>
-            <span style={{ fontWeight: 700, color: "#f4f1ec" }}>{d.serviceName}</span>
-            <span style={{ marginLeft: 8 }}>{`con ${firstName(d.barberName)} · ${formatPrice(d.price)}${d.place ? ` · ${d.place}` : ""}`}</span>
+          {/* Service on its own line (wraps when long), then barber · price · place: nothing is cut. */}
+          <div style={{ display: "flex", flexDirection: "column", marginTop: 26, width: 940, fontSize: 28, lineHeight: 1.2, color: "rgba(244,241,236,0.62)" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", fontWeight: 700, color: "#f4f1ec" }}>{d.serviceName}</div>
+            <div style={{ display: "flex", flexWrap: "wrap", marginTop: 4 }}>{`con ${firstName(d.barberName)} · ${formatPrice(d.price)}${d.place ? ` · ${d.place}` : ""}`}</div>
           </div>
         </div>
       </div>

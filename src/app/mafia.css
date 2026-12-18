@@ -321,3 +321,25 @@ body:has(.mf){background:radial-gradient(80% 60% at 50% 0%, #1a1f2c 0%, #07090e 
 .ct-code strong i{font-style:normal;font-size:38px;font-weight:800;line-height:1;width:52px;padding:10px 0;border-radius:12px;background:rgba(255,255,255,.08);font-variant-numeric:tabular-nums}
 .ct-code-h{font-size:14px}
 .ct-code small{font-size:12px;opacity:.7}
+
+/* Long shop/barber names (2026-12-18): never cut with "…". Each name carries --n (characters) and --lw (longest
+   word) from lib/fit.ts; the font shrinks until the name fits, down to a floor, and past that it wraps. Factors are
+   the measured average glyph width per font (Archivo italic 900 caps ≈ .80–.89 em, Barlow Condensed ≈ .42 em). */
+.mf-display{overflow-wrap:break-word}
+.mf-brand{flex:1 1 auto;container-type:inline-size}
+.mf-brand .mf-brand-name{flex:1 1 auto;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.02;
+  font-size:clamp(14px, calc((100cqw - 42px) / (var(--n, 12) * .43)), clamp(21px,6.6vw,28px))}
+.lp .lp-title{font-size:min(clamp(54px,17vw,82px), calc((min(100vw,480px) - 40px) / (var(--lw, 6) * .9)), calc((min(100vw,480px) - 40px) * 5 / (var(--n, 12) * .9)));overflow-wrap:break-word}
+.lp .lp-barber{container-type:inline-size;min-width:0}
+.lp .lp-barber strong{font-size:clamp(14px, calc(100cqw / (var(--n, 5) * .92)), 22px);overflow-wrap:anywhere}
+.mf-splash strong,.mf-splash em{font-size:min(clamp(40px,13vw,60px), calc((min(100vw,480px) - 68px) / (var(--lw, 6) * .9)));overflow-wrap:break-word;max-width:100%}
+.mf-name-big{font-size:min(clamp(60px,19vw,92px), calc(min(54vh,440px) / (var(--n, 5) * .92)))}
+.mf-chip-text{container-type:inline-size}
+.mf-chip-text small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+.mf-chip-text strong{font-size:clamp(16px, calc(100cqw / (var(--n, 5) * .92)), 24px);overflow-wrap:anywhere}
+.mf-ticket-who{max-width:58%}
+.mf-ticket-who strong{font-size:min(clamp(30px,9vw,40px), calc((min(100vw,480px) - 40px) * .56 / (var(--n, 5) * .92)));overflow-wrap:anywhere}
+.mf-rows dt{flex-shrink:0;white-space:nowrap}
+.mf-rows dd{min-width:0;overflow-wrap:anywhere}
+.mf-step.mf-done>h1.mf-done-title{font-size:min(clamp(42px,13vw,56px), calc((min(100vw,480px) - 40px) / (var(--lw, 6) * .88)))}
+.mf-empty-title{font-size:min(40px, calc((min(100vw,480px) - 48px) / (var(--lw, 6) * .9)))}

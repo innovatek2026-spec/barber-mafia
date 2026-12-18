@@ -603,3 +603,28 @@ body:has(.pk){background:#0d1119}
 .pk-push-card{display:grid;gap:8px}
 .pk-push-card .pk-row-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pk-log{margin:8px 0 0;padding-left:18px;line-height:1.5;font-size:13px;color:var(--soft)}
+
+/* Long shop/barber/client names (2026-12-18): wrap or shrink, never "…" (vars --n from lib/fit.ts). */
+.pk-header{gap:10px}
+.pk-header-brand{flex:1 1 auto}
+.pk-header-brand>div{flex:1 1 auto;min-width:0;container-type:inline-size}
+.pk-header-brand strong{white-space:normal;overflow:visible;text-overflow:clip;max-width:none;overflow-wrap:anywhere;line-height:1.08;
+  font-size:clamp(16px, calc(100cqw / (var(--n, 12) * .6)), 22px)}
+.pk-header-brand small{overflow-wrap:anywhere;line-height:1.2}
+.pk-header-actions{flex-shrink:0}
+.pk-header-actions a{white-space:nowrap}
+.ag-title strong{white-space:normal;overflow:visible;text-overflow:clip}
+.ag-head{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.15}
+.ag-ev-name,.ag-ev-svc,.ag-ev-time{white-space:normal;text-overflow:clip;overflow-wrap:anywhere;flex-shrink:0}
+.ag-ev-name{display:block;line-height:1.15}
+.ag-ev-name>b{display:inline-grid;vertical-align:-1px;margin-right:4px}
+.ag-ev-name>.ag-pend{display:inline-block;vertical-align:0}
+.ag-ev.short{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;padding:2px 6px}
+.ag-ev.short .ag-ev-name{font-size:12px;line-height:1.1}
+.ag-ev.short .ag-ev-time{flex:0 0 auto;font-size:10.5px}
+.ag-week .ag-ev-name{font-size:10.5px;line-height:1.1;word-break:break-word}
+.cl-main b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.bs-pv-head b{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.05}
+.pk-row{flex-wrap:wrap}
+.pk-row-main{flex:1 1 140px;overflow-wrap:anywhere}
+.pk-row-actions{margin-left:auto}

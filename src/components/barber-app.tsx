@@ -12,6 +12,7 @@ import { ClientsView } from "./clients-ui";
 import { toChileMobile } from "@/lib/phone";
 import { Agenda, BookingDetail } from "./agenda";
 import { EarningsView, Reminders, StaffSheets, type Post, type ServiceLite, type StaffSheet } from "./staff-tools";
+import { fitVars } from "@/lib/fit";
 
 type Data = { today: string; shopName: string; shopSlug: string; look?: ShopLook; suspended: boolean; address: string; barber: Barber; blocks: Block[]; bookings: Booking[]; latestId: number; push: boolean; slotStep?: number; services?: ServiceLite[];
   products?: Product[]; rewards?: string[]; stampsEvery?: number };
@@ -142,7 +143,7 @@ function Portal({ onLogout }: { onLogout: () => void }) {
   return (
     <main className="pk" style={data.look?.panelVars as CSSProperties | undefined}>
       <header className="pk-header">
-        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.shopName} size={36} />}<div><small>{data.shopName}</small><strong>Hola, {data.barber.name.split(" ")[0]}</strong></div></div>
+        <div className="pk-header-brand">{data.look && <ShopBadge logo={data.look.logo} initials={data.look.initials} name={data.shopName} size={36} />}<div><small>{data.shopName}</small><strong style={fitVars(`Hola, ${data.barber.name.split(" ")[0]}`)}>Hola, {data.barber.name.split(" ")[0]}</strong></div></div>
         <div className="pk-header-actions">
           {appMode() && <button type="button" className="pk-icon" aria-label="Ajustes de la app" onClick={() => tellApp({ type: "openSettings" })}><Gear size={18} /></button>}
           <button type="button" className="pk-icon" aria-label="Cerrar sesión" onClick={() => void api("/api/barber/auth", { action: "logout" }).finally(onLogout)}><LogOut size={18} /></button>
